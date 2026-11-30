@@ -201,9 +201,37 @@ describe('handleScript', () => {
         });
         putMock.mockResolvedValue({ status: 200, data: {} });
 
-        await handleScript(BASE_ARGV);
+        await handleScript({ ...BASE_ARGV, 'script-version': undefined });
 
         expect(putMock.mock.calls[0][0]).toBe('https://example.instana.com/api/fleet/scripts/v10');
+    });
+
+    test('updates the exact version when --script-version is specified', async () => {
+        getMock.mockResolvedValue({
+            data: [
+                { id: 'v1', name: 'my-script', version: '1.0.0' },
+                { id: 'v2', name: 'my-script', version: '2.0.0' }
+            ]
+        });
+        putMock.mockResolvedValue({ status: 200, data: {} });
+
+        await handleScript({ ...BASE_ARGV, 'script-version': '1.0.0' });
+
+        expect(putMock.mock.calls[0][0]).toBe('https://example.instana.com/api/fleet/scripts/v1');
+    });
+
+    test('POSTs when specified --script-version does not exist yet for existing name', async () => {
+        getMock.mockResolvedValue({
+            data: [
+                { id: 'v1', name: 'my-script', version: '1.0.0' }
+            ]
+        });
+        postMock.mockResolvedValue({ status: 200, data: { id: 'new-v2' } });
+
+        await handleScript({ ...BASE_ARGV, 'script-version': '2.0.0' });
+
+        expect(postMock).toHaveBeenCalledTimes(1);
+        expect(putMock).not.toHaveBeenCalled();
     });
 
     test('compares versions with missing or invalid parts', async () => {
@@ -217,7 +245,7 @@ describe('handleScript', () => {
         });
         putMock.mockResolvedValue({ status: 200, data: {} });
 
-        await handleScript(BASE_ARGV);
+        await handleScript({ ...BASE_ARGV, 'script-version': undefined });
 
         expect(putMock.mock.calls[0][0]).toBe('https://example.instana.com/api/fleet/scripts/long');
     });

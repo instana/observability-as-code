@@ -76,10 +76,13 @@ export async function handleScript(argv: any): Promise<void> {
         throw error;
     }
 
-    // The list holds one entry per name and version; update the one with the highest version.
-    const existing = existingScripts
-        .filter((s: any) => s.name === scriptName)
-        .sort((a: any, b: any) => compareVersions(b.version, a.version))[0] ?? null;
+    // The list holds one entry per name and version.
+    // With --script-version: update only the entry with exactly that version.
+    // Without it: update the entry with the highest version.
+    const sameName = existingScripts.filter((s: any) => s.name === scriptName);
+    const existing = scriptVersion
+        ? sameName.find((s: any) => s.version === scriptVersion) ?? null
+        : sameName.sort((a: any, b: any) => compareVersions(b.version, a.version))[0] ?? null;
 
     // The version is optional: without it the backend creates 1.0.0, bumps the minor version
     // of an existing name on create, or bumps the patch version on update.
