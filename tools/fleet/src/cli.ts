@@ -33,8 +33,16 @@ const examplesForImport = `
 Examples:
 
 Import agent or IDOT configurations:
-  ${execName} import-config --server example.com --token validToken --type com.ibm.instana.agent --include "agent-folder/**/*.yaml" --config-name configName --config-version configVersion
-  ${execName} import-config --type com.ibm.opentelemetrycollector --include "agent-folder/**/*.yaml" --config-name configName --config-version configVersion (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
+  ${execName} import-config --server example.com --token validToken --type com.ibm.instana.agent --include agent-folder/**/*.yaml --config-name configName --config-version configVersion
+  ${execName} import-config --type com.ibm.opentelemetrycollector --include agent-folder/**/*.yaml --config-name configName --config-version configVersion (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
+`;
+
+const examplesForScript = `
+Examples:
+
+Import custom collector scripts (only .tar.gz files are supported):
+  ${execName} import-script --server example.com --token validToken --include collector-folder/**/*.tar.gz --script-name scriptName --script-version scriptVersion --script-desc "Script description"
+  ${execName} import-script --include collector-folder/**/*.tar.gz --script-name scriptName --script-version scriptVersion --script-desc "Script description" (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
 `;
 
 const examplesForUpdate = `
@@ -77,6 +85,7 @@ export function configureCLI(handlers: {
     handleList: (argv: any) => Promise<any>;
     handleTag: (argv: any) => Promise<any>;
     handleImport: (argv: any) => Promise<void>;
+    handleScript: (argv: any) => Promise<void>;
 }) {
     return yargs
         .scriptName(execName)
@@ -132,6 +141,55 @@ export function configureCLI(handlers: {
                     })
                     .epilog(examplesForImport);
             }, handlers.handleImport)
+        .command(
+            'import-script',
+            'Import custom collector script files and save them to the Instana backend',
+            (yargs) => {
+                return yargs
+                    .option('server', {
+                        alias: 'S',
+                        describe: 'Address of an environment',
+                        type: 'string',
+                        demandOption: false
+                    })
+                    .option('token', {
+                        alias: 't',
+                        describe: 'API token for authenticating agent requests',
+                        type: 'string',
+                        demandOption: false
+                    })
+                    .option('include', {
+                        alias: 'i',
+                        describe: 'Path or glob pattern of the script archive (.tar.gz only) to import, must match exactly one file, e.g. "collector-folder/*.tar.gz"',
+                        type: 'string',
+                        demandOption: true
+                    })
+                    .option('script-name', {
+                        alias: 'n',
+                        describe: 'Script name',
+                        type: 'string',
+                        demandOption: true
+                    })
+                    .option('script-version', {
+                        alias: 'V',
+                        describe: 'Script version in x.y.z format. Optional: if omitted, the backend chooses it (1.0.0 for a new name, otherwise a bump of the existing version)',
+                        type: 'string',
+                        demandOption: false
+                    })
+                    .option('script-desc', {
+                        alias: 'D',
+                        describe: 'Script description',
+                        type: 'string',
+                        demandOption: false
+                    })
+                    .option('debug', {
+                        alias: 'd',
+                        describe: 'Enable debug mode',
+                        type: 'boolean',
+                        default: false
+                    })
+                    .epilog(examplesForScript);
+            }, handlers.handleScript)
         .command(
             'deploy',
             'Deploy the agent component',
