@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { configureCLI } from './cli';
+import { handleDelete } from './handlers/delete';
 import { handleDeploy } from './handlers/deploy';
 import { handleImport } from './handlers/import-config';
 import { handleList } from './handlers/list';
@@ -14,5 +15,6 @@ configureCLI({
     handleUpdate,
     handleList,
     handleTag,
-    handleImport
+    handleImport,
+    handleDelete
 });
