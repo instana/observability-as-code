@@ -7,26 +7,13 @@ import path from 'path';
 
 const SUPPORTED_EXTENSION = '.tar.gz';
 
-/** Compares x.y.z version strings numerically, so 1.10.0 is higher than 1.9.0. */
-function compareVersions(a: string, b: string): number {
-    const pa = (a ?? '').split('.').map(n => parseInt(n, 10) || 0);
-    const pb = (b ?? '').split('.').map(n => parseInt(n, 10) || 0);
-    for (let i = 0; i < 3; i++) {
-        const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-        if (diff !== 0) {
-            return diff;
-        }
-    }
-    return 0;
-}
-
 /**
  * Handle import-script command.
  *
  * Uploads one custom collector script archive (.tar.gz only) matched by --include
  * to the fleet REST API (api/fleet/scripts). One upload is one archive.
  *
- * If a script with the same name already exists, its archive is replaced (PUT),
+ * If a script with the same name and version already exists, its archive is replaced (PUT),
  * otherwise a new script is created (POST).
  */
 export async function handleScript(argv: any): Promise<void> {
@@ -70,26 +57,19 @@ export async function handleScript(argv: any): Promise<void> {
         const listResponse = await axiosInstance.get(baseUrl, {
             headers: { 'Authorization': `apiToken ${token}` }
         });
-        existingScripts = listResponse.data?.items ?? listResponse.data ?? [];
+        const raw = listResponse.data?.items ?? listResponse.data;
+        existingScripts = Array.isArray(raw) ? raw : [];
     } catch (error) {
         handleAxiosError(error, 'fetch existing scripts');
         throw error;
     }
 
-    // The list holds one entry per name and version.
-    // With --script-version: update only the entry with exactly that version.
-    // Without it: update the entry with the highest version.
-    const sameName = existingScripts.filter((s: any) => s.name === scriptName);
-    const existing = scriptVersion
-        ? sameName.find((s: any) => s.version === scriptVersion) ?? null
-        : sameName.sort((a: any, b: any) => compareVersions(b.version, a.version))[0] ?? null;
+    // Find script with matching name and version
+    const existing = existingScripts.find(
+        (s: any) => s.name === scriptName && s.version === scriptVersion
+    ) ?? null;
 
-    // The version is optional: without it the backend creates 1.0.0, bumps the minor version
-    // of an existing name on create, or bumps the patch version on update.
-    const payload: Record<string, any> = { name: scriptName, data };
-    if (scriptVersion) {
-        payload.version = scriptVersion;
-    }
+    const payload: Record<string, any> = { name: scriptName, version: scriptVersion, data };
     // The description belongs to one version. Send it only when given, so an update without
     // --script-desc clears the stored one, as the backend does.
     if (scriptDesc !== undefined && scriptDesc !== null) {
@@ -111,7 +91,7 @@ export async function handleScript(argv: any): Promise<void> {
         const { id, version, checksum, message } = response.data ?? {};
         logger.info(
             `Successfully ${existing ? 'updated' : 'created'} script "${scriptName}" ` +
-            `(id=${id ?? existing?.id ?? 'unknown'}, version=${version ?? scriptVersion ?? 'unknown'}, checksum=${checksum ?? 'unknown'}): ${response.status}`
+            `(id=${id ?? existing?.id ?? 'unknown'}, version=${version ?? scriptVersion}, checksum=${checksum ?? 'unknown'}): ${response.status}`
         );
         if (message) {
             logger.info(message);

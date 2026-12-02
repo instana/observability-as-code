@@ -33,16 +33,16 @@ const examplesForImport = `
 Examples:
 
 Import agent or IDOT configurations:
-  ${execName} import-config --server example.com --token validToken --type com.ibm.instana.agent --include agent-folder/**/*.yaml --config-name configName --config-version configVersion
-  ${execName} import-config --type com.ibm.opentelemetrycollector --include agent-folder/**/*.yaml --config-name configName --config-version configVersion (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
+  ${execName} import-config --server example.com --token validToken --type com.ibm.instana.agent --include "agent-folder/**/*.yaml" --config-name configName --config-version configVersion
+  ${execName} import-config --type com.ibm.opentelemetrycollector --include "agent-folder/**/*.yaml" --config-name configName --config-version configVersion (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
 `;
 
 const examplesForScript = `
 Examples:
 
 Import custom collector scripts (only .tar.gz files are supported):
-  ${execName} import-script --server example.com --token validToken --include collector-folder/**/*.tar.gz --script-name scriptName --script-version scriptVersion --script-desc "Script description"
-  ${execName} import-script --include collector-folder/**/*.tar.gz --script-name scriptName --script-version scriptVersion --script-desc "Script description" (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
+  ${execName} import-script --server example.com --token validToken --include "collector-folder/**/*.tar.gz" --script-name scriptName --script-version scriptVersion --script-desc "Script description"
+  ${execName} import-script --include "collector-folder/**/*.tar.gz" --script-name scriptName --script-version scriptVersion (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
 `;
 
 const examplesForUpdate = `
@@ -172,9 +172,9 @@ export function configureCLI(handlers: {
                     })
                     .option('script-version', {
                         alias: 'V',
-                        describe: 'Script version in x.y.z format. Optional: if omitted, the backend chooses it (1.0.0 for a new name, otherwise a bump of the existing version)',
+                        describe: 'Script version',
                         type: 'string',
-                        demandOption: false
+                        demandOption: true
                     })
                     .option('script-desc', {
                         alias: 'D',

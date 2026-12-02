@@ -166,10 +166,10 @@ describe('CLI Module', () => {
                 expect(scriptBlock).toMatch(/option\('script-desc', \{\s+alias: 'D'/);
             });
 
-            it('should require include and script-name but keep version and description optional', async () => {
+            it('should require include, script-name and script-version but keep description optional', async () => {
                 expect(scriptBlock).toMatch(/option\('include', \{[^}]*demandOption: true/);
                 expect(scriptBlock).toMatch(/option\('script-name', \{[^}]*demandOption: true/);
-                expect(scriptBlock).toMatch(/option\('script-version', \{[^}]*demandOption: false/);
+                expect(scriptBlock).toMatch(/option\('script-version', \{[^}]*demandOption: true/);
                 expect(scriptBlock).toMatch(/option\('script-desc', \{[^}]*demandOption: false/);
             });
 
