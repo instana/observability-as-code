@@ -86,7 +86,7 @@ describe('CLI Module', () => {
             expect(cliContent).toContain('Update the agent configuration');
             expect(cliContent).toContain('List configurations');
             expect(cliContent).toContain('Add, update, or delete tags on agent instances selected by --tag');
-            expect(cliContent).toContain('delete configurations');
+            expect(cliContent).toContain('Delete a configuration');
         });
 
         it('should configure yargs with proper settings', async () => {

@@ -26,12 +26,16 @@ export async function handleDelete(argv: any): Promise<any> {
 
         const data = response.data;
 
-        if (data) {
-            if (logger.isDebugEnabled()) {
-                logger.debug(JSON.stringify(data, null, 2));
-            } else {
-                logger.info(JSON.stringify(data, null, 2));
-            }
+        if (data?.status) {
+            logger.info(`Status: ${data.status}...`);
+        }
+
+        if (data?.message) {
+            logger.info(`Message: ${data.message}`);
+        }
+
+        if (data && logger.isDebugEnabled()) {
+            logger.debug(JSON.stringify(data, null, 2));
         }
 
         return data;

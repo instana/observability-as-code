@@ -71,8 +71,13 @@ Apply multiple tag changes at once:
 `;
 
 const examplesForDelete = `
+Examples:
+
+Delete a configuration:
   ${execName} delete-config --server example.com --token validToken --configuration-id GFpAam4PQumpQWikc_jwEg
   ${execName} delete-config --configuration-id GFpAam4PQumpQWikc_jwEg (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
+
+Tip: use "${execName} list-configs" to find the configuration ID.
 `;
 
 export function configureCLI(handlers: {
@@ -358,7 +363,7 @@ export function configureCLI(handlers: {
             }, handlers.handleTag)
         .command(
             'delete-config',
-            'delete configurations',
+            'Delete a configuration',
             (yargs) => {
                 return yargs
                     .option('server', {
@@ -381,7 +386,7 @@ export function configureCLI(handlers: {
                     })
                     .option('configuration-id', {
                         alias: 'c',
-                        describe: 'Configuration ID',
+                        describe: 'Configuration ID. Use list-configs to find the ID.',
                         type: 'string',
                         demandOption: true
                     })

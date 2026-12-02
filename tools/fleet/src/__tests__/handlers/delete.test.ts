@@ -102,7 +102,42 @@ describe('handleDelete', () => {
         expect(logger.level).toBe('debug');
     });
 
-    test('logs debug response data when isDebugEnabled returns true', async () => {
+    test('logs status and message at info level', async () => {
+        const deleteMock = jest.fn().mockResolvedValue({ status: 200, data: deleteResponse });
+        mockedAxios.create.mockReturnValue({ delete: deleteMock } as any);
+        const logger = require('../../logger');
+
+        await handleDelete(baseArgv);
+
+        expect(logger.info).toHaveBeenCalledWith('Status: deleting...');
+        expect(logger.info).toHaveBeenCalledWith('Message: Fleet configuration deleted.');
+    });
+
+    test('handles an undefined response body', async () => {
+        const deleteMock = jest.fn().mockResolvedValue({ status: 204, data: undefined });
+        mockedAxios.create.mockReturnValue({ delete: deleteMock } as any);
+        const logger = require('../../logger');
+        logger.isDebugEnabled.mockReturnValue(true);
+
+        const result = await handleDelete(baseArgv);
+
+        expect(result).toBeUndefined();
+        expect(logger.info).toHaveBeenCalledTimes(2);
+        expect(logger.debug).not.toHaveBeenCalled();
+    });
+
+    test('does not log status or message when the response body has neither', async () => {
+        const deleteMock = jest.fn().mockResolvedValue({ status: 200, data: { id: 'abc' } });
+        mockedAxios.create.mockReturnValue({ delete: deleteMock } as any);
+        const logger = require('../../logger');
+
+        await handleDelete(baseArgv);
+
+        expect(logger.info).toHaveBeenCalledTimes(2);
+        expect(logger.info).not.toHaveBeenCalledWith(expect.stringMatching(/^(Status|Message):/));
+    });
+
+    test('logs the full response body only in debug mode', async () => {
         const deleteMock = jest.fn().mockResolvedValue({ status: 200, data: deleteResponse });
         mockedAxios.create.mockReturnValue({ delete: deleteMock } as any);
         const logger = require('../../logger');
@@ -114,21 +149,22 @@ describe('handleDelete', () => {
         expect(logger.info).not.toHaveBeenCalledWith(JSON.stringify(deleteResponse, null, 2));
     });
 
-    test('logs info JSON when isDebugEnabled returns false', async () => {
+    test('does not log the full response body when debug is disabled', async () => {
         const deleteMock = jest.fn().mockResolvedValue({ status: 200, data: deleteResponse });
         mockedAxios.create.mockReturnValue({ delete: deleteMock } as any);
         const logger = require('../../logger');
 
         await handleDelete(baseArgv);
 
-        expect(logger.info).toHaveBeenCalledWith(JSON.stringify(deleteResponse, null, 2));
+        expect(logger.info).not.toHaveBeenCalledWith(JSON.stringify(deleteResponse, null, 2));
         expect(logger.debug).not.toHaveBeenCalled();
     });
 
-    test('does not log a response body when the response is empty', async () => {
+    test('does not log status, message or body when the response is empty', async () => {
         const deleteMock = jest.fn().mockResolvedValue({ status: 204, data: '' });
         mockedAxios.create.mockReturnValue({ delete: deleteMock } as any);
         const logger = require('../../logger');
+        logger.isDebugEnabled.mockReturnValue(true);
 
         const result = await handleDelete(baseArgv);
 
