@@ -58,6 +58,7 @@ describe('CLI Module', () => {
             expect(cliContent).toContain('examplesForTagSet');
             expect(cliContent).toContain('examplesForImport');
             expect(cliContent).toContain('examplesForDelete');
+            expect(cliContent).toContain('examplesForScript');
             expect(cliContent).toContain('Examples:');
         });
 
@@ -67,6 +68,7 @@ describe('CLI Module', () => {
             const cliContent = fs.readFileSync(path.join(__dirname, '../cli.ts'), 'utf-8');
 
             expect(cliContent).toContain("'import-config'");
+            expect(cliContent).toContain("'import-script'");
             expect(cliContent).toContain("'restart'");
             expect(cliContent).toContain("'deploy'");
             expect(cliContent).toContain("'update-config'");
@@ -81,6 +83,7 @@ describe('CLI Module', () => {
             const cliContent = fs.readFileSync(path.join(__dirname, '../cli.ts'), 'utf-8');
 
             expect(cliContent).toContain('Import agent or IDOT configuration files and save them to the Instana backend');
+            expect(cliContent).toContain('Import custom collector script files and save them to the Instana backend');
             expect(cliContent).toContain('Restart the agent instances');
             expect(cliContent).toContain('Deploy the agent component');
             expect(cliContent).toContain('Update the agent configuration');
@@ -145,6 +148,45 @@ describe('CLI Module', () => {
             expect(cliContent).toContain("'config-version'");
         });
 
+        describe('import-script specific options', () => {
+            const fs = require('fs');
+            const path = require('path');
+            const cliContent: string = fs.readFileSync(path.join(__dirname, '../cli.ts'), 'utf-8');
+            // The import-script command block, up to the next command definition
+            const start = cliContent.indexOf("'import-script'");
+            const scriptBlock = cliContent.substring(start, cliContent.indexOf("'deploy'", start));
+
+            it('should define script-name, script-version, script-desc and include options', async () => {
+                expect(scriptBlock).toContain(".option('include'");
+                expect(scriptBlock).toContain(".option('script-name'");
+                expect(scriptBlock).toContain(".option('script-version'");
+                expect(scriptBlock).toContain(".option('script-desc'");
+            });
+
+            it('should use the short aliases for the script options', async () => {
+                expect(scriptBlock).toMatch(/option\('script-name', \{\s+alias: 'n'/);
+                expect(scriptBlock).toMatch(/option\('script-version', \{\s+alias: 'V'/);
+                expect(scriptBlock).toMatch(/option\('script-desc', \{\s+alias: 'D'/);
+            });
+
+            it('should require include, script-name and script-version but keep description optional', async () => {
+                expect(scriptBlock).toMatch(/option\('include', \{[^}]*demandOption: true/);
+                expect(scriptBlock).toMatch(/option\('script-name', \{[^}]*demandOption: true/);
+                expect(scriptBlock).toMatch(/option\('script-version', \{[^}]*demandOption: true/);
+                expect(scriptBlock).toMatch(/option\('script-desc', \{[^}]*demandOption: false/);
+            });
+
+            it('should not define a type option, since scripts have no agent type', async () => {
+                expect(scriptBlock).not.toContain(".option('type'");
+            });
+
+            it('should only accept .tar.gz in the help text and examples', async () => {
+                expect(scriptBlock).toContain('.tar.gz only');
+                expect(cliContent).toContain('only .tar.gz files are supported');
+                expect(cliContent).toContain('import-script --server example.com');
+            });
+        });
+
         it('should mark --tag as required for restart', async () => {
             const fs = require('fs');
             const path = require('path');
@@ -161,6 +203,7 @@ describe('CLI Module', () => {
             const cliContent = fs.readFileSync(path.join(__dirname, '../cli.ts'), 'utf-8');
 
             expect(cliContent).toContain('handlers.handleImport');
+            expect(cliContent).toContain('handlers.handleScript');
             expect(cliContent).toContain('handlers.handleRestart');
             expect(cliContent).toContain('handlers.handleDeploy');
             expect(cliContent).toContain('handlers.handleUpdate');
@@ -175,6 +218,7 @@ describe('CLI Module', () => {
             const cliContent = fs.readFileSync(path.join(__dirname, '../cli.ts'), 'utf-8');
 
             expect(cliContent).toContain('handleImport: (argv: any) => Promise<void>');
+            expect(cliContent).toContain('handleScript: (argv: any) => Promise<void>');
             expect(cliContent).toContain('handleRestart: (argv: any) => Promise<void>');
             expect(cliContent).toContain('handleDeploy: (argv: any) => Promise<void>');
             expect(cliContent).toContain('handleUpdate: (argv: any) => Promise<void>');
@@ -212,6 +256,7 @@ describe('CLI Module', () => {
             const cliContent = fs.readFileSync(path.join(__dirname, '../cli.ts'), 'utf-8');
 
             expect(cliContent).toContain('.epilog(examplesForImport)');
+            expect(cliContent).toContain('.epilog(examplesForScript)');
             expect(cliContent).toContain('.epilog(examplesForRestart)');
             expect(cliContent).toContain('.epilog(examplesForDeploy)');
             expect(cliContent).toContain('.epilog(examplesForUpdate)');
