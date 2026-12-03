@@ -78,6 +78,16 @@ Apply multiple tag changes at once:
   ${execName} set-tag team=sre region=us-east --type com.ibm.instana.customcollector --tag env=staging --tag dc=prod
 `;
 
+const examplesForDelete = `
+Examples:
+
+Delete a configuration:
+  ${execName} delete-config --server example.com --token validToken --configuration-id GFpAam4PQumpQWikc_jwEg
+  ${execName} delete-config --configuration-id GFpAam4PQumpQWikc_jwEg (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
+
+Tip: use "${execName} list-configs" to find the configuration ID.
+`;
+
 export function configureCLI(handlers: {
     handleRestart: (argv: any) => Promise<void>;
     handleDeploy: (argv: any) => Promise<void>;
@@ -85,6 +95,7 @@ export function configureCLI(handlers: {
     handleList: (argv: any) => Promise<any>;
     handleTag: (argv: any) => Promise<any>;
     handleImport: (argv: any) => Promise<void>;
+    handleDelete: (argv: any) => Promise<any>;
     handleScript: (argv: any) => Promise<void>;
 }) {
     return yargs
@@ -408,6 +419,37 @@ export function configureCLI(handlers: {
                     })
                     .epilog(examplesForTagSet);
             }, handlers.handleTag)
+        .command(
+            'delete-config',
+            'Delete a configuration',
+            (yargs) => {
+                return yargs
+                    .option('server', {
+                        alias: 'S',
+                        describe: 'Address of an environment',
+                        type: 'string',
+                        demandOption: false
+                    })
+                    .option('token', {
+                        alias: 't',
+                        describe: 'API token for authenticating agent requests',
+                        type: 'string',
+                        demandOption: false
+                    })
+                    .option('debug', {
+                        alias: 'd',
+                        describe: 'Enable debug mode',
+                        type: 'boolean',
+                        default: false
+                    })
+                    .option('configuration-id', {
+                        alias: 'c',
+                        describe: 'Configuration ID. Use list-configs to find the ID.',
+                        type: 'string',
+                        demandOption: true
+                    })
+                    .epilog(examplesForDelete);
+            }, handlers.handleDelete)
         .demandCommand(1, 'You need at least one command before moving on')
         .help()
         .alias('help', 'h')

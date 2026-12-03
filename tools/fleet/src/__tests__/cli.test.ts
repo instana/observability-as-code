@@ -57,6 +57,7 @@ describe('CLI Module', () => {
             expect(cliContent).toContain('examplesForList');
             expect(cliContent).toContain('examplesForTagSet');
             expect(cliContent).toContain('examplesForImport');
+            expect(cliContent).toContain('examplesForDelete');
             expect(cliContent).toContain('examplesForScript');
             expect(cliContent).toContain('Examples:');
         });
@@ -73,6 +74,7 @@ describe('CLI Module', () => {
             expect(cliContent).toContain("'update-config'");
             expect(cliContent).toContain("'list-configs'");
             expect(cliContent).toContain("'set-tag <tags..>'");
+            expect(cliContent).toContain("'delete-config'");
         });
 
         it('should define command descriptions', async () => {
@@ -87,6 +89,7 @@ describe('CLI Module', () => {
             expect(cliContent).toContain('Update the agent configuration');
             expect(cliContent).toContain('List configurations');
             expect(cliContent).toContain('Add, update, or delete tags on agent instances selected by --tag');
+            expect(cliContent).toContain('Delete a configuration');
         });
 
         it('should configure yargs with proper settings', async () => {
@@ -206,6 +209,7 @@ describe('CLI Module', () => {
             expect(cliContent).toContain('handlers.handleUpdate');
             expect(cliContent).toContain('handlers.handleList');
             expect(cliContent).toContain('handlers.handleTag');
+            expect(cliContent).toContain('handlers.handleDelete');
         });
 
         it('should define all handler parameter types', async () => {
@@ -220,6 +224,7 @@ describe('CLI Module', () => {
             expect(cliContent).toContain('handleUpdate: (argv: any) => Promise<void>');
             expect(cliContent).toContain('handleList: (argv: any) => Promise<any>');
             expect(cliContent).toContain('handleTag: (argv: any) => Promise<any>');
+            expect(cliContent).toContain('handleDelete: (argv: any) => Promise<any>');
         });
     });
 
@@ -257,6 +262,7 @@ describe('CLI Module', () => {
             expect(cliContent).toContain('.epilog(examplesForUpdate)');
             expect(cliContent).toContain('.epilog(examplesForList)');
             expect(cliContent).toContain('.epilog(examplesForTagSet)');
+            expect(cliContent).toContain('.epilog(examplesForDelete)');
         });
 
         it('should set help and version aliases', async () => {
