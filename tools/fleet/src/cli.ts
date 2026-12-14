@@ -83,9 +83,15 @@ Apply multiple tag changes at once:
 const examplesForDelete = `
 Examples:
 
-Delete a configuration:
+Delete a configuration by ID:
   ${execName} delete-config --server example.com --token validToken --configuration-id GFpAam4PQumpQWikc_jwEg
   ${execName} delete-config --configuration-id GFpAam4PQumpQWikc_jwEg (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
+
+Delete one version by name:
+  ${execName} delete-config --type com.ibm.instana.agent --config-name configName --config-version 1.2.0
+
+Delete all versions of a name (needs --yes):
+  ${execName} delete-config --type com.ibm.instana.agent --config-name configName --yes
 
 Tip: use "${execName} list-configs" to find the configuration ID.
 `;
@@ -446,9 +452,47 @@ export function configureCLI(handlers: {
                     })
                     .option('configuration-id', {
                         alias: 'c',
-                        describe: 'Configuration ID. Use list-configs to find the ID.',
+                        describe: 'Configuration ID. Use list-configs to find the ID. Alternative to --config-name.',
                         type: 'string',
-                        demandOption: true
+                        demandOption: false
+                    })
+                    .option('type', {
+                        alias: 'y',
+                        describe: 'Agent type, required with --config-name (com.ibm.opentelemetrycollector, com.ibm.instana.agent, com.ibm.instana.customcollector)',
+                        type: 'string',
+                        demandOption: false
+                    })
+                    .option('config-name', {
+                        alias: 'n',
+                        describe: 'Configuration name. Without --config-version, all versions of this name are deleted.',
+                        type: 'string',
+                        demandOption: false
+                    })
+                    .option('config-version', {
+                        alias: 'V',
+                        describe: 'Version to delete, used with --config-name',
+                        type: 'string',
+                        demandOption: false
+                    })
+                    .option('yes', {
+                        describe: 'Confirm deleting all versions of --config-name',
+                        type: 'boolean',
+                        default: false
+                    })
+                    .check((argv) => {
+                        if (argv['configuration-id'] && (argv['config-name'] || argv['config-version'])) {
+                            throw new Error('--configuration-id cannot be combined with --config-name or --config-version');
+                        }
+                        if (!argv['configuration-id'] && !argv['config-name']) {
+                            throw new Error('Specify --configuration-id, or --config-name to delete by name');
+                        }
+                        if (argv['config-version'] && !argv['config-name']) {
+                            throw new Error('--config-version needs --config-name');
+                        }
+                        if (argv['config-name'] && !argv.type) {
+                            throw new Error('--type is required with --config-name');
+                        }
+                        return true;
                     })
                     .epilog(examplesForDelete);
             }, handlers.handleDelete)

@@ -187,6 +187,40 @@ describe('CLI Module', () => {
             });
         });
 
+        describe('delete-config specific options', () => {
+            const fs = require('fs');
+            const path = require('path');
+            const cliContent: string = fs.readFileSync(path.join(__dirname, '../cli.ts'), 'utf-8');
+            // The delete-config command block, up to the end of the command chain
+            const start = cliContent.indexOf("'delete-config',");
+            const deleteBlock = cliContent.substring(start, cliContent.indexOf('.demandCommand(', start));
+
+            it('should define the name based options', async () => {
+                expect(deleteBlock).toContain(".option('config-name'");
+                expect(deleteBlock).toContain(".option('config-version'");
+                expect(deleteBlock).toContain(".option('type'");
+                expect(deleteBlock).toContain(".option('yes'");
+            });
+
+            it('should keep --configuration-id as an alternative and no longer require it', async () => {
+                expect(deleteBlock).toMatch(/option\('configuration-id', \{[^}]*demandOption: false/);
+            });
+
+            it('should reject mixing --configuration-id with name options', async () => {
+                expect(deleteBlock).toContain('--configuration-id cannot be combined with --config-name or --config-version');
+            });
+
+            it('should require --config-name for --config-version and --type for --config-name', async () => {
+                expect(deleteBlock).toContain('--config-version needs --config-name');
+                expect(deleteBlock).toContain('--type is required with --config-name');
+            });
+
+            it('should show delete by name examples', async () => {
+                expect(cliContent).toContain('Delete one version by name:');
+                expect(cliContent).toContain('Delete all versions of a name (needs --yes):');
+            });
+        });
+
         describe('import-script specific options', () => {
             const fs = require('fs');
             const path = require('path');
