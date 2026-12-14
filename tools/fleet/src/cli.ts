@@ -32,9 +32,11 @@ Deploy the agent component:
 const examplesForImport = `
 Examples:
 
-Import agent or IDOT configurations:
-  ${execName} import-config --server example.com --token validToken --type com.ibm.instana.agent --include "agent-folder/**/*.yaml" --config-name configName --config-version configVersion
-  ${execName} import-config --type com.ibm.opentelemetrycollector --include "agent-folder/**/*.yaml" --config-name configName --config-version configVersion (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
+Import agent or IDOT configurations. Every import creates a new version, existing versions are never changed:
+  ${execName} import-config --server example.com --token validToken --type com.ibm.instana.agent --include "agent-folder/**/*.yaml" --config-name configName
+  ${execName} import-config --type com.ibm.opentelemetrycollector --include "agent-folder/**/*.yaml" --config-name configName --config-version 2.0.0 (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
+
+Without --config-version the backend assigns the next version (1.0.0, then 1.1.0, ...).
 `;
 
 const examplesForScript = `
@@ -140,9 +142,9 @@ export function configureCLI(handlers: {
                     })
                     .option('config-version', {
                         alias: 'V',
-                        describe: 'Configuration version',
+                        describe: 'Explicit version in the form 1.2.3 (optional, default: assigned by the backend). Fails if it already exists.',
                         type: 'string',
-                        demandOption: true
+                        demandOption: false
                     })
                     .option('debug', {
                         alias: 'd',

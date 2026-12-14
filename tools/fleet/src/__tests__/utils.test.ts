@@ -1,5 +1,8 @@
 import axios from 'axios';
-import { parseTags, handleAxiosError, resolveConnection, sendAgentRequest } from '../utils';
+import {
+    parseTags, handleAxiosError, resolveConnection, sendAgentRequest,
+    compareVersions, getConfigs, pickConfig, FleetConfig
+} from '../utils';
 
 jest.mock('axios');
 jest.mock('../logger', () => ({
@@ -370,5 +373,122 @@ describe('sendAgentRequest', () => {
 
         const result = await sendAgentRequest('agent.restart', { type: baseArgv.type, tag: baseArgv.tag });
         expect(result.requestId).toBe('9');
+    });
+});
+
+describe('compareVersions', () => {
+    it('orders numerically, so 1.10.0 is after 1.9.0', () => {
+        expect(compareVersions('1.10.0', '1.9.0')).toBeGreaterThan(0);
+        expect(compareVersions('1.9.0', '1.10.0')).toBeLessThan(0);
+    });
+
+    it('compares major, minor and patch in that order', () => {
+        expect(compareVersions('2.0.0', '1.9.9')).toBeGreaterThan(0);
+        expect(compareVersions('1.2.0', '1.1.9')).toBeGreaterThan(0);
+        expect(compareVersions('1.0.2', '1.0.1')).toBeGreaterThan(0);
+    });
+
+    it('returns 0 for equal versions', () => {
+        expect(compareVersions('1.2.3', '1.2.3')).toBe(0);
+    });
+
+    it('treats missing or non-numeric parts as 0', () => {
+        expect(compareVersions('1.2', '1.2.0')).toBe(0);
+        expect(compareVersions('abc', '0.0.0')).toBe(0);
+        expect(compareVersions(undefined as any, '0.0.1')).toBeLessThan(0);
+    });
+});
+
+describe('getConfigs', () => {
+    const instance = (get: jest.Mock) => ({ get } as any);
+
+    it('requests the configurations of a type with the API token', async () => {
+        const get = jest.fn().mockResolvedValue({ data: [] });
+
+        await getConfigs(instance(get), 'example.com', 'tok', 'com.ibm.instana.agent');
+
+        expect(get).toHaveBeenCalledWith('https://example.com/api/fleet/configurations', {
+            params: { type: 'com.ibm.instana.agent' },
+            headers: { 'Authorization': 'apiToken tok' }
+        });
+    });
+
+    it('normalises the list shape (configuration_id, version)', async () => {
+        const get = jest.fn().mockResolvedValue({ data: [{ configuration_id: 'a', name: 'n', version: '1.0.0' }] });
+
+        expect(await getConfigs(instance(get), 's', 't', 'x')).toEqual([{ id: 'a', name: 'n', version: '1.0.0' }]);
+    });
+
+    it('normalises the create shape (id, configuration_version)', async () => {
+        const get = jest.fn().mockResolvedValue({ data: [{ id: 'b', name: 'n', configuration_version: '1.1.0' }] });
+
+        expect(await getConfigs(instance(get), 's', 't', 'x')).toEqual([{ id: 'b', name: 'n', version: '1.1.0' }]);
+    });
+
+    it('accepts an .items wrapper', async () => {
+        const get = jest.fn().mockResolvedValue({ data: { items: [{ configuration_id: 'a', name: 'n', version: '1.0.0' }] } });
+
+        expect(await getConfigs(instance(get), 's', 't', 'x')).toHaveLength(1);
+    });
+
+    it('returns an empty list when the response is not a list', async () => {
+        expect(await getConfigs(instance(jest.fn().mockResolvedValue({ data: { foo: 1 } })), 's', 't', 'x')).toEqual([]);
+        expect(await getConfigs(instance(jest.fn().mockResolvedValue({})), 's', 't', 'x')).toEqual([]);
+    });
+
+    it('logs and rethrows when the request fails', async () => {
+        const logger = require('../logger');
+        mockedAxios.isAxiosError.mockReturnValue(false);
+        const get = jest.fn().mockRejectedValue(new Error('boom'));
+
+        await expect(getConfigs(instance(get), 's', 't', 'x')).rejects.toThrow('boom');
+        expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('fetch existing configurations'));
+    });
+});
+
+describe('pickConfig', () => {
+    const configs: FleetConfig[] = [
+        { id: 'a1', name: 'alpha', version: '1.9.0' },
+        { id: 'a2', name: 'alpha', version: '1.10.0' },
+        { id: 'a3', name: 'alpha', version: '1.2.0' },
+        { id: 'b1', name: 'beta', version: '1.0.0' }
+    ];
+
+    it('returns the exact version of the named configuration', () => {
+        expect(pickConfig(configs, 'alpha', '1.9.0').id).toBe('a1');
+    });
+
+    it('returns the highest version with latest, comparing numerically', () => {
+        expect(pickConfig(configs, 'alpha', undefined, true).id).toBe('a2');
+    });
+
+    it('prefers an explicit version over latest', () => {
+        expect(pickConfig(configs, 'alpha', '1.2.0', true).id).toBe('a3');
+    });
+
+    it('does not mix versions of other names', () => {
+        expect(pickConfig(configs, 'beta', undefined, true).id).toBe('b1');
+    });
+
+    it('fails with the existing names when the name is unknown', () => {
+        expect(() => pickConfig(configs, 'gamma', '1.0.0')).toThrow(
+            'Configuration "gamma" not found. Existing names: alpha, beta'
+        );
+    });
+
+    it('says "none" when there are no configurations at all', () => {
+        expect(() => pickConfig([], 'gamma', '1.0.0')).toThrow('Existing names: none');
+    });
+
+    it('fails with the available versions when the version is unknown', () => {
+        expect(() => pickConfig(configs, 'alpha', '9.9.9')).toThrow(
+            'Configuration "alpha" has no version 9.9.9. Available: 1.2.0, 1.9.0, 1.10.0'
+        );
+    });
+
+    it('fails with the available versions when neither version nor latest is given', () => {
+        expect(() => pickConfig(configs, 'alpha')).toThrow(
+            '--version or --latest is required for "alpha". Available versions: 1.2.0, 1.9.0, 1.10.0'
+        );
     });
 });

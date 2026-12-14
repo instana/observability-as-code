@@ -148,6 +148,46 @@ describe('CLI Module', () => {
             expect(cliContent).toContain("'config-version'");
         });
 
+        describe('import-config specific options', () => {
+            const fs = require('fs');
+            const path = require('path');
+            const cliContent: string = fs.readFileSync(path.join(__dirname, '../cli.ts'), 'utf-8');
+            // The import-config command block, up to the next command definition
+            const start = cliContent.indexOf("'import-config'");
+            const importBlock = cliContent.substring(start, cliContent.indexOf("'import-script'", start));
+
+            it('should keep --config-version optional, because the backend can assign the version', async () => {
+                expect(importBlock).toMatch(/option\('config-version', \{[^}]*demandOption: false/);
+            });
+
+            it('should keep include, config-name and type required', async () => {
+                expect(importBlock).toMatch(/option\('include', \{[^}]*demandOption: true/);
+                expect(importBlock).toMatch(/option\('config-name', \{[^}]*demandOption: true/);
+                expect(importBlock).toMatch(/option\('type', \{[^}]*demandOption: true/);
+            });
+
+            it('should keep the short alias -V for --config-version', async () => {
+                expect(importBlock).toMatch(/option\('config-version', \{\s+alias: 'V'/);
+            });
+
+            it('should describe the version format and that existing versions are never changed', async () => {
+                expect(importBlock).toContain('1.2.3');
+                expect(importBlock).toContain('Fails if it already exists');
+                expect(cliContent).toContain('existing versions are never changed');
+            });
+
+            it('should show an import example without --config-version', async () => {
+                const examples = cliContent.substring(
+                    cliContent.indexOf('const examplesForImport'),
+                    cliContent.indexOf('const examplesForScript')
+                );
+                const withoutVersion = examples.split('\n').filter((l: string) => l.includes('import-config --server'));
+                expect(withoutVersion.length).toBeGreaterThan(0);
+                expect(withoutVersion[0]).not.toContain('--config-version');
+                expect(examples).toContain('--config-version 2.0.0');
+            });
+        });
+
         describe('import-script specific options', () => {
             const fs = require('fs');
             const path = require('path');
