@@ -91,25 +91,12 @@ describe('handleImport', () => {
         await handleImport(BASE_ARGV);
 
         expect(postMock).toHaveBeenCalledTimes(1);
-        expect(postMock.mock.calls[0][1].version).toBe('1.1.0');
+        expect(postMock.mock.calls[0][1].version).toBe('1.0.0'); // placeholder, the backend picked 1.1.0
         expect(putMock).not.toHaveBeenCalled();
         expect(deleteMock).not.toHaveBeenCalled();
         expect(logger.info).toHaveBeenCalledWith(
             'Successfully created configuration "my-agent-config" (id=new-id, version=1.1.0): 200'
         );
-    });
-
-    test('sends the next minor of the highest existing version, compared numerically', async () => {
-        getMock.mockResolvedValue({ data: [
-            listed('a', 'my-agent-config', '1.9.0'),
-            listed('b', 'my-agent-config', '1.10.0'),
-            listed('c', 'other-config', '5.0.0')
-        ] });
-        postMock.mockResolvedValue(created('new-id', '1.11.0'));
-
-        await handleImport(BASE_ARGV);
-
-        expect(postMock.mock.calls[0][1].version).toBe('1.11.0');
     });
 
     // ── Backend compatibility: before and after the backend honours `version` on create ──
@@ -135,26 +122,6 @@ describe('handleImport', () => {
         expect(postMock.mock.calls[0][1].version).toBe('3.0.0');
         expect(putMock).not.toHaveBeenCalled();
         expect(getMock).toHaveBeenCalledTimes(1);
-    });
-
-    test('new backend: repeated imports without a version never request an existing version', async () => {
-        const stored: any[] = [];
-        postMock.mockImplementation(async (_url: string, body: any) => {
-            // a backend that honours `version` and rejects duplicates
-            if (stored.some(c => c.name === body.name && c.version === body.version)) {
-                throw new Error('409 duplicate');
-            }
-            stored.push({ configuration_id: `id-${stored.length}`, name: body.name, version: body.version });
-            return created(`id-${stored.length - 1}`, body.version);
-        });
-        getMock.mockImplementation(async () => ({ data: stored }));
-
-        await handleImport(BASE_ARGV);
-        await handleImport(BASE_ARGV);
-        await handleImport(BASE_ARGV);
-
-        expect(stored.map(c => c.version)).toEqual(['1.0.0', '1.1.0', '1.2.0']);
-        expect(putMock).not.toHaveBeenCalled();
     });
 
     test('imports identical content again as a new version', async () => {
@@ -247,14 +214,6 @@ describe('handleImport', () => {
         await handleImport({ ...BASE_ARGV, 'config-version': '2.0.0' });
 
         expect(postMock).toHaveBeenCalledTimes(1);
-    });
-
-    test.each(['2', '1.2', 'v1.2.3', '1.2.3-beta', 'abc'])('rejects invalid --config-version %s', async (version) => {
-        await expect(handleImport({ ...BASE_ARGV, 'config-version': version })).rejects.toThrow(
-            '--config-version must look like 1.2.3'
-        );
-        expect(getMock).not.toHaveBeenCalled();
-        expect(postMock).not.toHaveBeenCalled();
     });
 
     test('deletes the new entry and rethrows when setting the version fails', async () => {

@@ -1,28 +1,18 @@
-import { FleetConfig, compareVersions, createAxiosInstance, getConfigs, handleAxiosError, resolveConnection } from '../utils';
+import { createAxiosInstance, getConfigs, handleAxiosError, resolveConnection } from '../utils';
 
 import fs from 'fs';
 import { globSync } from 'glob';
 import logger from '../logger';
 import path from 'path';
 
-const SEMVER_RE = /^\d+\.\d+\.\d+$/;
-
 type ConfigFile = { name: string; data: string };
 
 /**
- * The version the backend assigns on create when the user gave none: 1.0.0, or the minor bump
- * of the highest existing version of this name. Older backends ignore the version in the POST
- * body and assign exactly this. Sending it ourselves gives the same result on a backend that
- * honours the requested version, so the CLI works before and after that backend fix.
+ * The backend requires a version on create (422 "version must not be null" without one) and,
+ * until it honours the requested one, assigns the real version itself: 1.0.0, or the next minor
+ * of the highest existing version of this name. This value is therefore only a placeholder.
  */
-function nextVersion(existing: FleetConfig[], name: string): string {
-    const versions = existing.filter(c => c.name === name).map(c => c.version).sort(compareVersions);
-    if (versions.length === 0) {
-        return '1.0.0';
-    }
-    const [major, minor] = versions[versions.length - 1].split('.').map(n => parseInt(n, 10) || 0);
-    return `${major}.${minor + 1}.0`;
-}
+const PLACEHOLDER_VERSION = '1.0.0';
 
 /**
  * TEMPORARY WORKAROUND (backend bug): POST /api/fleet/configurations ignores the requested
@@ -31,6 +21,10 @@ function nextVersion(existing: FleetConfig[], name: string): string {
  *
  * The PUT only ever targets the entry that was created a moment ago, so no existing
  * version is modified. If it fails, that new entry is deleted again.
+ *
+ * Not atomic: between the POST and the PUT an entry with the wrong version exists, and if
+ * the cleanup DELETE fails too it stays behind (its ID is logged). This is why it is only
+ * a workaround until the backend honours `version` on create.
  */
 async function forceVersionAfterCreate(
     axiosInstance: ReturnType<typeof createAxiosInstance>,
@@ -102,10 +96,6 @@ export async function handleImport(argv: any): Promise<void> {
     const configName: string = argv['config-name'];
     const configVersion: string | undefined = argv['config-version'];
 
-    if (configVersion && !SEMVER_RE.test(configVersion)) {
-        throw new Error('--config-version must look like 1.2.3');
-    }
-
     const matchedPaths = globSync(includePattern);
     if (matchedPaths.length === 0) {
         throw new Error(`No files matched pattern: ${includePattern}`);
@@ -151,7 +141,7 @@ export async function handleImport(argv: any): Promise<void> {
     const payload: Record<string, any> = {
         name: configName,
         type,
-        version: configVersion ?? nextVersion(existingConfigs, configName),
+        version: configVersion ?? PLACEHOLDER_VERSION,
         configuration: { files: newFiles }
     };
     if (logger.isDebugEnabled()) {

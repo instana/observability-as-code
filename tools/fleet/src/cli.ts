@@ -142,7 +142,7 @@ export function configureCLI(handlers: {
                     })
                     .option('config-version', {
                         alias: 'V',
-                        describe: 'Explicit version in the form 1.2.3 (optional, default: assigned by the backend). Fails if it already exists.',
+                        describe: 'Explicit version (optional, default: assigned by the backend). Fails if it already exists.',
                         type: 'string',
                         demandOption: false
                     })

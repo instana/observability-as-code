@@ -170,8 +170,7 @@ describe('CLI Module', () => {
                 expect(importBlock).toMatch(/option\('config-version', \{\s+alias: 'V'/);
             });
 
-            it('should describe the version format and that existing versions are never changed', async () => {
-                expect(importBlock).toContain('1.2.3');
+            it('should describe that an existing version fails and that existing versions are never changed', async () => {
                 expect(importBlock).toContain('Fails if it already exists');
                 expect(cliContent).toContain('existing versions are never changed');
             });
