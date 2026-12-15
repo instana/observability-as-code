@@ -171,6 +171,23 @@ export interface FleetConfig {
 }
 
 /**
+ * Compare two major.minor.patch versions numerically, so that 1.10.0 sorts after 1.9.0.
+ * Missing or non-numeric parts count as 0.
+ */
+export function compareVersions(a: string, b: string): number {
+    const parse = (v: string) => String(v ?? '').split('.').slice(0, 3).map(n => parseInt(n, 10) || 0);
+    const pa = parse(a);
+    const pb = parse(b);
+    for (let i = 0; i < 3; i++) {
+        const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+        if (diff !== 0) {
+            return diff;
+        }
+    }
+    return 0;
+}
+
+/**
  * Fetch all configurations of a type and normalise both response shapes to { id, name, version }:
  * list objects use configuration_id / version, the create response uses id / configuration_version.
  * The API has no name or version filter, so callers filter client-side.
@@ -197,4 +214,35 @@ export async function getConfigs(
         handleAxiosError(error, 'fetch existing configurations');
         throw error;
     }
+}
+
+/**
+ * Resolve a configuration name plus a version, or the latest version, to exactly one configuration.
+ * The error message lists the existing names or the available versions.
+ */
+export function pickConfig(
+    configs: FleetConfig[],
+    name: string,
+    version?: string,
+    latest?: boolean
+): FleetConfig {
+    const versions = configs
+        .filter(c => c.name === name)
+        .sort((a, b) => compareVersions(a.version, b.version));
+    if (versions.length === 0) {
+        const names = [...new Set(configs.map(c => c.name))];
+        throw new Error(`Configuration "${name}" not found. Existing names: ${names.join(', ') || 'none'}`);
+    }
+    const available = versions.map(c => c.version).join(', ');
+    if (version) {
+        const found = versions.find(c => c.version === version);
+        if (!found) {
+            throw new Error(`Configuration "${name}" has no version ${version}. Available: ${available}`);
+        }
+        return found;
+    }
+    if (latest) {
+        return versions[versions.length - 1];
+    }
+    throw new Error(`A version is required for "${name}". Available versions: ${available}`);
 }

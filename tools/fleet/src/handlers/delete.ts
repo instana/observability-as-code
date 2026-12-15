@@ -46,8 +46,8 @@ async function deleteById(
  * Handle delete-config command.
  *
  * By ID:             --configuration-id deletes that one entry.
- * By name + version: --name and --version resolve to one entry, which is deleted.
- * By name:           --name alone deletes every version of that name and needs --yes.
+ * By name + version: --config-name and --config-version resolve to one entry, which is deleted.
+ * By name:           --config-name alone deletes every version of that name and needs --yes.
  *
  * The backend refuses to delete a configuration that still has an assignment (409), the
  * backend error is shown as is.
