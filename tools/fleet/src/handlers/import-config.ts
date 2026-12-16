@@ -11,13 +11,17 @@ type ConfigFile = { name: string; data: string };
  * The backend requires a version on create (422 "version must not be null" without one) and,
  * until it honours the requested one, assigns the real version itself: 1.0.0, or the next minor
  * of the highest existing version of this name. This value is therefore only a placeholder.
+ *
+ * Change together with forceVersionAfterCreate when the backend honours `version` on create.
+ * After that, the same call would try to create 1.0.0 again, which usually exists already.
  */
 const PLACEHOLDER_VERSION = '1.0.0';
 
 /**
  * TEMPORARY WORKAROUND (backend bug): POST /api/fleet/configurations ignores the requested
  * version and always assigns 1.0.0 or the next minor. PUT accepts it.
- * Remove this function once the backend honours `version` on create.
+ * Remove this function, and change PLACEHOLDER_VERSION with it, once the backend honours
+ * `version` on create.
  *
  * The PUT only ever targets the entry that was created a moment ago, so no existing
  * version is modified. If it fails, that new entry is deleted again.
