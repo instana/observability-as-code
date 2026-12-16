@@ -27,16 +27,20 @@ const BASE_ARGV = {
     type: 'com.ibm.instana.agent',
     include: 'agent-folder/**/*.yaml',
     'config-name': 'my-agent-config',
-    'config-version': '1.0.0',
     debug: false
 };
 
 const FAKE_FILE_CONTENT = Buffer.from('config: value\n');
+const CONFIG_URL = 'https://example.instana.com/api/fleet/configurations';
+
+const created = (id: string, version: string) => ({ status: 200, data: { id, configuration_version: version } });
+const listed = (id: string, name: string, version: string) => ({ configuration_id: id, name, version });
 
 describe('handleImport', () => {
     let getMock: jest.Mock;
     let postMock: jest.Mock;
     let putMock: jest.Mock;
+    let deleteMock: jest.Mock;
 
     beforeEach(() => {
         jest.clearAllMocks();
@@ -46,44 +50,95 @@ describe('handleImport', () => {
         getMock = jest.fn();
         postMock = jest.fn();
         putMock = jest.fn();
-        mockedAxios.create.mockReturnValue({ get: getMock, post: postMock, put: putMock } as any);
+        deleteMock = jest.fn();
+        mockedAxios.create.mockReturnValue({ get: getMock, post: postMock, put: putMock, delete: deleteMock } as any);
         mockedAxios.isAxiosError.mockReturnValue(false);
+        logger.isDebugEnabled.mockReturnValue(false);
 
         (mockedFs.readFileSync as jest.Mock).mockReturnValue(FAKE_FILE_CONTENT);
+        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml', 'agent-folder/config2.yaml'] as any);
     });
 
-    // ── Create (POST) ─────────────────────────────────────────────────────────
+    // ── Create without version (backend assigns it) ───────────────────────────
 
-    test('POSTs a new configuration when none exists', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml', 'agent-folder/config2.yaml'] as any);
+    test('POSTs a new configuration and uses the version the backend assigned', async () => {
         getMock.mockResolvedValue({ data: [] });
-        postMock.mockResolvedValue({
-            status: 200,
-            data: { id: 'new-cfg-id-123', configuration_version: '1.0.0' }
-        });
+        postMock.mockResolvedValue(created('new-cfg-id-123', '1.0.0'));
 
         await handleImport(BASE_ARGV);
 
         expect(postMock).toHaveBeenCalledTimes(1);
         const [url, body, opts] = postMock.mock.calls[0];
-        expect(url).toBe('https://example.instana.com/api/fleet/configurations');
+        expect(url).toBe(CONFIG_URL);
         expect(body.name).toBe('my-agent-config');
         expect(body.type).toBe('com.ibm.instana.agent');
-        expect(body.version).toBe('1.0.0');
+        expect(body.version).toBe('1.0.0'); // placeholder, the backend requires a version on create
         expect(body.configuration.files).toHaveLength(2);
         expect(body.configuration.files[0].name).toBe('config1.yaml');
         expect(body.configuration.files[0].data).toBe(FAKE_FILE_CONTENT.toString('base64'));
         expect(opts.headers['Authorization']).toBe('apiToken test-token');
         expect(opts.headers['Content-Type']).toBe('application/json');
+        expect(putMock).not.toHaveBeenCalled();
         expect(logger.info).toHaveBeenCalledWith(
             'Successfully created configuration "my-agent-config" (id=new-cfg-id-123, version=1.0.0): 200'
-        ); // name comes from configName (request payload), not response
+        );
+    });
+
+    test('creates a new entry with a new ID when the name already exists and never PUTs', async () => {
+        getMock.mockResolvedValue({ data: [listed('old-id', 'my-agent-config', '1.0.0')] });
+        postMock.mockResolvedValue(created('new-id', '1.1.0'));
+
+        await handleImport(BASE_ARGV);
+
+        expect(postMock).toHaveBeenCalledTimes(1);
+        expect(postMock.mock.calls[0][1].version).toBe('1.0.0'); // placeholder, the backend picked 1.1.0
+        expect(putMock).not.toHaveBeenCalled();
+        expect(deleteMock).not.toHaveBeenCalled();
+        expect(logger.info).toHaveBeenCalledWith(
+            'Successfully created configuration "my-agent-config" (id=new-id, version=1.1.0): 200'
+        );
+    });
+
+    // ── Backend compatibility: before and after the backend honours `version` on create ──
+
+    test('old backend: ignores the requested version on create, the CLI sets it with one PUT', async () => {
+        getMock
+            .mockResolvedValueOnce({ data: [listed('old-id', 'my-agent-config', '1.0.0')] })
+            .mockResolvedValueOnce({ data: [listed('new-id', 'my-agent-config', '3.0.0')] });
+        postMock.mockResolvedValue(created('new-id', '1.1.0')); // backend assigned its own number
+        putMock.mockResolvedValue({ status: 200, data: {} });
+
+        await handleImport({ ...BASE_ARGV, 'config-version': '3.0.0' });
+
+        expect(putMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('new backend: honours the requested version on create, the CLI sends no PUT', async () => {
+        getMock.mockResolvedValue({ data: [listed('old-id', 'my-agent-config', '1.0.0')] });
+        postMock.mockResolvedValue(created('new-id', '3.0.0')); // backend used the requested number
+
+        await handleImport({ ...BASE_ARGV, 'config-version': '3.0.0' });
+
+        expect(postMock.mock.calls[0][1].version).toBe('3.0.0');
+        expect(putMock).not.toHaveBeenCalled();
+        expect(getMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('imports identical content again as a new version', async () => {
+        getMock.mockResolvedValue({ data: [{
+            ...listed('old-id', 'my-agent-config', '1.0.0'),
+            configuration: { files: [{ name: 'config1.yaml', data: FAKE_FILE_CONTENT.toString('base64') }] }
+        }] });
+        postMock.mockResolvedValue(created('new-id', '1.1.0'));
+
+        await handleImport(BASE_ARGV);
+
+        expect(postMock).toHaveBeenCalledTimes(1);
     });
 
     test('uses --config-name as the exact configuration name', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
         getMock.mockResolvedValue({ data: [] });
-        postMock.mockResolvedValue({ status: 200 });
+        postMock.mockResolvedValue(created('id', '1.0.0'));
 
         await handleImport({ ...BASE_ARGV, 'config-name': 'myExactName' });
 
@@ -91,130 +146,142 @@ describe('handleImport', () => {
         expect(body.name).toBe('myExactName');
     });
 
-    test('uses --config-version in the POST payload', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
+    // ── Explicit version ──────────────────────────────────────────────────────
+
+    test('does not PUT when the backend already assigned the requested version', async () => {
         getMock.mockResolvedValue({ data: [] });
-        postMock.mockResolvedValue({ status: 200 });
+        postMock.mockResolvedValue(created('id-1', '1.0.0'));
+
+        await handleImport({ ...BASE_ARGV, 'config-version': '1.0.0' });
+
+        expect(putMock).not.toHaveBeenCalled();
+        expect(getMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('PUTs the requested version to the newly created entry when the backend ignored it', async () => {
+        getMock
+            .mockResolvedValueOnce({ data: [listed('old-id', 'my-agent-config', '1.0.0')] })
+            .mockResolvedValueOnce({ data: [listed('old-id', 'my-agent-config', '1.0.0'), listed('new-id', 'my-agent-config', '2.0.0')] });
+        postMock.mockResolvedValue(created('new-id', '1.1.0'));
+        putMock.mockResolvedValue({ status: 200, data: { id: 'new-id', configuration_version: '2.0.0' } });
 
         await handleImport({ ...BASE_ARGV, 'config-version': '2.0.0' });
 
-        const [, body] = postMock.mock.calls[0];
-        expect(body.version).toBe('2.0.0');
-    });
-
-    // ── Update (PUT) ──────────────────────────────────────────────────────────
-
-    test('PUTs and merges when existing config has a different file', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
-        const existing = {
-            configuration_id: 'existing-id-123',
-            name: 'my-agent-config',
-            configuration: { files: [{ name: 'old-file.yaml', data: 'b2xkLWRhdGE=' }] }
-        };
-        getMock.mockResolvedValue({ data: [existing] });
-        putMock.mockResolvedValue({
-            status: 200,
-            data: { id: 'existing-id-123', configuration_version: '1.0.0' }
-        });
-
-        await handleImport(BASE_ARGV);
-
+        expect(postMock).toHaveBeenCalledTimes(1);
         expect(putMock).toHaveBeenCalledTimes(1);
-        const [url, body] = putMock.mock.calls[0];
-        expect(url).toBe('https://example.instana.com/api/fleet/configurations/existing-id-123');
+        const [url, body, opts] = putMock.mock.calls[0];
+        expect(url).toBe(`${CONFIG_URL}/new-id`); // the new entry, never the existing 'old-id'
+        expect(body.version).toBe('2.0.0');
+        expect(body.name).toBe('my-agent-config');
+        expect(body.type).toBe('com.ibm.instana.agent');
         expect(body.configuration.files).toHaveLength(2);
-        expect(body.configuration.files.map((f: any) => f.name)).toContain('old-file.yaml');
-        expect(body.configuration.files.map((f: any) => f.name)).toContain('config1.yaml');
+        expect(opts.headers['Authorization']).toBe('apiToken test-token');
+        expect(deleteMock).not.toHaveBeenCalled();
         expect(logger.info).toHaveBeenCalledWith(
-            'Successfully updated configuration "my-agent-config" (id=existing-id-123, version=1.0.0): 200'
-        ); // name comes from configName (request payload), not response
-    });
-
-    test('replaces existing file with same name on PUT when content differs', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
-        const existing = {
-            configuration_id: 'id-abc',
-            name: 'my-agent-config',
-            configuration: { files: [{ name: 'config1.yaml', data: 'b2xkLWRhdGE=' }] }
-        };
-        getMock.mockResolvedValue({ data: [existing] });
-        putMock.mockResolvedValue({ status: 200 });
-
-        await handleImport(BASE_ARGV);
-
-        const [, body] = putMock.mock.calls[0];
-        expect(body.configuration.files).toHaveLength(1);
-        expect(body.configuration.files[0].data).toBe(FAKE_FILE_CONTENT.toString('base64'));
-    });
-
-    test('skips PUT when all file content is identical', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
-        const sameData = FAKE_FILE_CONTENT.toString('base64');
-        const existing = {
-            configuration_id: 'id-abc',
-            name: 'my-agent-config',
-            configuration: { files: [{ name: 'config1.yaml', data: sameData }] }
-        };
-        getMock.mockResolvedValue({ data: [existing] });
-
-        await handleImport(BASE_ARGV);
-
-        expect(putMock).not.toHaveBeenCalled();
-        expect(postMock).not.toHaveBeenCalled();
-    });
-
-    test('warns when backend auto-increments version instead of using requested version', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
-        const existing = {
-            configuration_id: 'id-abc',
-            name: 'my-agent-config',
-            configuration: { files: [{ name: 'other.yaml', data: 'ZGF0YQ==' }] }
-        };
-        getMock.mockResolvedValue({ data: [existing] });
-        putMock.mockResolvedValue({
-            status: 200,
-            data: { configuration_version: '1.0.1' }  // backend ignored 1.0.0, auto-incremented
-        });
-
-        await handleImport(BASE_ARGV);  // BASE_ARGV has config-version: '1.0.0'
-
-        expect(logger.warn).toHaveBeenCalledWith(
-            `Configuration version "1.0.0" already exists. Auto-incremented to "1.0.1".`
+            'Successfully created configuration "my-agent-config" (id=new-id, version=2.0.0): 200'
         );
     });
 
-    test('does not warn when backend version matches requested version', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
-        const existing = {
-            configuration_id: 'id-abc',
-            name: 'my-agent-config',
-            configuration: { files: [{ name: 'other.yaml', data: 'ZGF0YQ==' }] }
-        };
-        getMock.mockResolvedValue({ data: [existing] });
-        putMock.mockResolvedValue({
-            status: 200,
-            data: { configuration_version: '1.0.0' }  // backend respected the version
-        });
+    test('URL-encodes the new ID in the PUT URL', async () => {
+        getMock
+            .mockResolvedValueOnce({ data: [] })
+            .mockResolvedValueOnce({ data: [listed('a/b', 'my-agent-config', '2.0.0')] });
+        postMock.mockResolvedValue(created('a/b', '1.0.0'));
+        putMock.mockResolvedValue({ status: 200, data: {} });
 
-        await handleImport(BASE_ARGV);
+        await handleImport({ ...BASE_ARGV, 'config-version': '2.0.0' });
 
-        expect(logger.warn).not.toHaveBeenCalled();
+        expect(putMock.mock.calls[0][0]).toBe(`${CONFIG_URL}/a%2Fb`);
     });
 
-    test('uses --config-version in the PUT payload', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
-        const existing = {
-            configuration_id: 'id-abc',
-            name: 'my-agent-config',
-            configuration: { files: [{ name: 'other.yaml', data: 'ZGF0YQ==' }] }
-        };
-        getMock.mockResolvedValue({ data: [existing] });
-        putMock.mockResolvedValue({ status: 200 });
+    test('fails before sending anything when the requested version already exists', async () => {
+        getMock.mockResolvedValue({ data: [listed('old-id', 'my-agent-config', '2.0.0')] });
 
-        await handleImport({ ...BASE_ARGV, 'config-version': '1.2.3' });
+        await expect(handleImport({ ...BASE_ARGV, 'config-version': '2.0.0' })).rejects.toThrow(
+            'Configuration "my-agent-config" version 2.0.0 already exists (id old-id). Versions are immutable.'
+        );
+        expect(postMock).not.toHaveBeenCalled();
+        expect(putMock).not.toHaveBeenCalled();
+    });
 
-        const [, body] = putMock.mock.calls[0];
-        expect(body.version).toBe('1.2.3');
+    test('allows the same version under a different configuration name', async () => {
+        getMock
+            .mockResolvedValueOnce({ data: [listed('other-id', 'other-config', '2.0.0')] })
+            .mockResolvedValueOnce({ data: [listed('new-id', 'my-agent-config', '2.0.0')] });
+        postMock.mockResolvedValue(created('new-id', '1.0.0'));
+        putMock.mockResolvedValue({ status: 200, data: {} });
+
+        await handleImport({ ...BASE_ARGV, 'config-version': '2.0.0' });
+
+        expect(postMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('deletes the new entry and rethrows when setting the version fails', async () => {
+        getMock.mockResolvedValue({ data: [] });
+        postMock.mockResolvedValue(created('new-id', '1.0.0'));
+        const conflict = Object.assign(new Error('Conflict'), {
+            isAxiosError: true,
+            response: { status: 409, data: { message: 'duplicate' } }
+        });
+        putMock.mockRejectedValue(conflict);
+        deleteMock.mockResolvedValue({ status: 200, data: {} });
+        mockedAxios.isAxiosError.mockReturnValue(true);
+
+        await expect(handleImport({ ...BASE_ARGV, 'config-version': '2.0.0' })).rejects.toThrow('Conflict');
+
+        expect(deleteMock).toHaveBeenCalledTimes(1);
+        expect(deleteMock.mock.calls[0][0]).toBe(`${CONFIG_URL}/new-id`);
+        expect(deleteMock.mock.calls[0][1].headers['Authorization']).toBe('apiToken test-token');
+        expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('set version 2.0.0 on configuration "my-agent-config"'));
+        expect(logger.error).toHaveBeenCalledWith(
+            'Nothing was imported under version 2.0.0. The new entry (id=new-id) was removed again.'
+        );
+    });
+
+    test('reports the orphaned entry when the cleanup DELETE fails too', async () => {
+        getMock.mockResolvedValue({ data: [] });
+        postMock.mockResolvedValue(created('new-id', '1.0.0'));
+        putMock.mockRejectedValue(new Error('Server Error'));
+        deleteMock.mockRejectedValue(new Error('Delete failed'));
+
+        await expect(handleImport({ ...BASE_ARGV, 'config-version': '2.0.0' })).rejects.toThrow('Server Error');
+
+        expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('remove the new entry (id=new-id)'));
+        expect(logger.error).toHaveBeenCalledWith(
+            'Remove it manually: id new-id, name "my-agent-config". Nothing was imported under version 2.0.0.'
+        );
+    });
+
+    test('throws when the stored version differs from the requested one after the PUT', async () => {
+        getMock
+            .mockResolvedValueOnce({ data: [] })
+            .mockResolvedValueOnce({ data: [listed('new-id', 'my-agent-config', '2.0.1')] });
+        postMock.mockResolvedValue(created('new-id', '1.0.0'));
+        putMock.mockResolvedValue({ status: 200, data: {} });
+
+        await expect(handleImport({ ...BASE_ARGV, 'config-version': '2.0.0' })).rejects.toThrow(
+            'Version check failed: expected 2.0.0, backend has 2.0.1 (id new-id)'
+        );
+    });
+
+    test('throws when the new entry is missing from the list after the PUT', async () => {
+        getMock.mockResolvedValue({ data: [] });
+        postMock.mockResolvedValue(created('new-id', '1.0.0'));
+        putMock.mockResolvedValue({ status: 200, data: {} });
+
+        await expect(handleImport({ ...BASE_ARGV, 'config-version': '2.0.0' })).rejects.toThrow(
+            'Version check failed: expected 2.0.0, backend has no entry (id new-id)'
+        );
+    });
+
+    test('throws when the create response has no id or version', async () => {
+        getMock.mockResolvedValue({ data: [] });
+        postMock.mockResolvedValue({ status: 200 });
+
+        await expect(handleImport(BASE_ARGV)).rejects.toThrow(
+            'Unexpected response to create: missing id or configuration_version'
+        );
+        expect(putMock).not.toHaveBeenCalled();
     });
 
     // ── Fail fast — multiple folders ──────────────────────────────────────────
@@ -267,11 +334,10 @@ describe('handleImport', () => {
     // ── Flags / connection ────────────────────────────────────────────────────
 
     test('uses INSTANA_SERVER and INSTANA_API_TOKEN env vars when flags omitted', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
         getMock.mockResolvedValue({ data: [] });
-        postMock.mockResolvedValue({ status: 200 });
+        postMock.mockResolvedValue(created('id', '1.0.0'));
 
-        const argv = { type: 'com.ibm.instana.agent', include: 'agent-folder/**/*.yaml', 'config-name': 'myConfig', 'config-version': '1.0.0', debug: false };
+        const argv = { type: 'com.ibm.instana.agent', include: 'agent-folder/**/*.yaml', 'config-name': 'myConfig', debug: false };
         await handleImport(argv);
 
         const [, , opts] = postMock.mock.calls[0];
@@ -280,13 +346,13 @@ describe('handleImport', () => {
 
     test('throws when server is missing from argv and env', async () => {
         delete process.env.INSTANA_SERVER;
-        const argv = { token: 'tok', type: 'com.ibm.instana.agent', include: 'x/**/*.yaml', 'config-name': 'c', 'config-version': '1.0.0', debug: false };
+        const argv = { token: 'tok', type: 'com.ibm.instana.agent', include: 'x/**/*.yaml', 'config-name': 'c', debug: false };
         await expect(handleImport(argv)).rejects.toThrow('Missing server');
     });
 
     test('throws when token is missing from argv and env', async () => {
         delete process.env.INSTANA_API_TOKEN;
-        const argv = { server: 'example.com', type: 'com.ibm.instana.agent', include: 'x/**/*.yaml', 'config-name': 'c', 'config-version': '1.0.0', debug: false };
+        const argv = { server: 'example.com', type: 'com.ibm.instana.agent', include: 'x/**/*.yaml', 'config-name': 'c', debug: false };
         await expect(handleImport(argv)).rejects.toThrow('Missing API token');
     });
 
@@ -305,7 +371,6 @@ describe('handleImport', () => {
     // ── Error handling ────────────────────────────────────────────────────────
 
     test('throws and logs when GET fails', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
         const axiosError = Object.assign(new Error('Unauthorized'), {
             isAxiosError: true,
             response: { status: 401, data: { message: 'unauthorized' } }
@@ -315,10 +380,10 @@ describe('handleImport', () => {
 
         await expect(handleImport(BASE_ARGV)).rejects.toThrow('Unauthorized');
         expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('fetch existing configurations'));
+        expect(postMock).not.toHaveBeenCalled();
     });
 
     test('throws and logs when POST fails', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
         getMock.mockResolvedValue({ data: [] });
         const axiosError = Object.assign(new Error('Bad Request'), {
             isAxiosError: true,
@@ -329,32 +394,12 @@ describe('handleImport', () => {
 
         await expect(handleImport(BASE_ARGV)).rejects.toThrow('Bad Request');
         expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('create configuration "my-agent-config"'));
-    });
-
-    test('throws and logs when PUT fails', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
-        const existing = {
-            configuration_id: 'id-abc',
-            name: 'my-agent-config',
-            configuration: { files: [{ name: 'other.yaml', data: 'ZGF0YQ==' }] }
-        };
-        getMock.mockResolvedValue({ data: [existing] });
-        const axiosError = Object.assign(new Error('Server Error'), {
-            isAxiosError: true,
-            response: { status: 500, data: { message: 'internal error' } }
-        });
-        putMock.mockRejectedValue(axiosError);
-        mockedAxios.isAxiosError.mockReturnValue(true);
-
-        await expect(handleImport(BASE_ARGV)).rejects.toThrow('Server Error');
-        expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('update configuration "my-agent-config"'));
+        expect(deleteMock).not.toHaveBeenCalled();
     });
 
     test('throws and logs on non-axios POST error', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
         getMock.mockResolvedValue({ data: [] });
         postMock.mockRejectedValue(new Error('Unexpected failure'));
-        mockedAxios.isAxiosError.mockReturnValue(false);
 
         await expect(handleImport(BASE_ARGV)).rejects.toThrow('Unexpected failure');
         expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('create configuration "my-agent-config"'));
@@ -363,36 +408,20 @@ describe('handleImport', () => {
     // ── API contract ──────────────────────────────────────────────────────────
 
     test('GET includes type as a query param', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
         getMock.mockResolvedValue({ data: [] });
-        postMock.mockResolvedValue({ status: 200 });
+        postMock.mockResolvedValue(created('id', '1.0.0'));
 
         await handleImport(BASE_ARGV);
 
-        const [, getOpts] = getMock.mock.calls[0];
+        const [url, getOpts] = getMock.mock.calls[0];
+        expect(url).toBe(CONFIG_URL);
         expect(getOpts.params).toEqual({ type: 'com.ibm.instana.agent' });
-    });
-
-    test('PUT URL includes the configuration_id from the existing record', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
-        const existing = {
-            configuration_id: 'the-real-id',
-            name: 'my-agent-config',
-            configuration: { files: [{ name: 'other.yaml', data: 'ZGF0YQ==' }] }
-        };
-        getMock.mockResolvedValue({ data: [existing] });
-        putMock.mockResolvedValue({ status: 200 });
-
-        await handleImport(BASE_ARGV);
-
-        const [url] = putMock.mock.calls[0];
-        expect(url).toBe('https://example.instana.com/api/fleet/configurations/the-real-id');
+        expect(getOpts.headers['Authorization']).toBe('apiToken test-token');
     });
 
     test('handles list response with .items wrapper', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
         getMock.mockResolvedValue({ data: { items: [] } });
-        postMock.mockResolvedValue({ status: 200 });
+        postMock.mockResolvedValue(created('id', '1.0.0'));
 
         await handleImport(BASE_ARGV);
 
@@ -400,9 +429,8 @@ describe('handleImport', () => {
     });
 
     test('handles list response with bare array (no .items wrapper)', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
         getMock.mockResolvedValue({ data: [] });
-        postMock.mockResolvedValue({ status: 200 });
+        postMock.mockResolvedValue(created('id', '1.0.0'));
 
         await handleImport(BASE_ARGV);
 
@@ -411,23 +439,23 @@ describe('handleImport', () => {
 
     // ── Debug logging ─────────────────────────────────────────────────────────
 
-    test('logs POST payload and response via logger.debug when isDebugEnabled returns true', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
+    test('logs POST payload (base64 masked) and response via logger.debug when isDebugEnabled returns true', async () => {
         getMock.mockResolvedValue({ data: [] });
-        postMock.mockResolvedValue({ status: 200, data: { configuration_id: 'new-id' } });
+        postMock.mockResolvedValue(created('new-id', '1.0.0'));
         logger.isDebugEnabled.mockReturnValue(true);
 
         await handleImport(BASE_ARGV);
 
         expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining('POST payload'));
         expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining('POST response'));
+        const payloadLog = logger.debug.mock.calls.map((c: any[]) => c[0]).find((m: string) => m.startsWith('POST payload'));
+        expect(payloadLog).toContain('<base64>');
+        expect(payloadLog).not.toContain(FAKE_FILE_CONTENT.toString('base64'));
     });
 
-    test('does not call logger.debug for POST when isDebugEnabled returns false', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
+    test('does not call logger.debug when isDebugEnabled returns false', async () => {
         getMock.mockResolvedValue({ data: [] });
-        postMock.mockResolvedValue({ status: 200, data: {} });
-        logger.isDebugEnabled.mockReturnValue(false);
+        postMock.mockResolvedValue(created('id', '1.0.0'));
 
         await handleImport(BASE_ARGV);
 
@@ -435,36 +463,19 @@ describe('handleImport', () => {
     });
 
     test('logs PUT payload and response via logger.debug when isDebugEnabled returns true', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
-        const existing = {
-            configuration_id: 'id-abc',
-            name: 'my-agent-config',
-            configuration: { files: [{ name: 'other.yaml', data: 'ZGF0YQ==' }] }
-        };
-        getMock.mockResolvedValue({ data: [existing] });
-        putMock.mockResolvedValue({ status: 200, data: { configuration_version: '1.0.0' } });
+        getMock
+            .mockResolvedValueOnce({ data: [] })
+            .mockResolvedValueOnce({ data: [listed('new-id', 'my-agent-config', '2.0.0')] });
+        postMock.mockResolvedValue(created('new-id', '1.0.0'));
+        putMock.mockResolvedValue({ status: 200, data: { configuration_version: '2.0.0' } });
         logger.isDebugEnabled.mockReturnValue(true);
 
-        await handleImport(BASE_ARGV);
+        await handleImport({ ...BASE_ARGV, 'config-version': '2.0.0' });
 
         expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining('PUT payload'));
         expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining('PUT response'));
+        const payloadLog = logger.debug.mock.calls.map((c: any[]) => c[0]).find((m: string) => m.startsWith('PUT payload'));
+        expect(payloadLog).toContain('<base64>');
+        expect(payloadLog).not.toContain(FAKE_FILE_CONTENT.toString('base64'));
     });
-
-    test('does not call logger.debug for PUT when isDebugEnabled returns false', async () => {
-        mockedGlobSync.mockReturnValue(['agent-folder/config1.yaml'] as any);
-        const existing = {
-            configuration_id: 'id-abc',
-            name: 'my-agent-config',
-            configuration: { files: [{ name: 'other.yaml', data: 'ZGF0YQ==' }] }
-        };
-        getMock.mockResolvedValue({ data: [existing] });
-        putMock.mockResolvedValue({ status: 200, data: {} });
-        logger.isDebugEnabled.mockReturnValue(false);
-
-        await handleImport(BASE_ARGV);
-
-        expect(logger.debug).not.toHaveBeenCalled();
-    });
-
 });

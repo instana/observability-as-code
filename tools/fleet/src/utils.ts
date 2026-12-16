@@ -163,3 +163,38 @@ export async function sendAgentRequest(
         throw error;
     }
 }
+
+export interface FleetConfig {
+    id: string;
+    name: string;
+    version: string;
+}
+
+/**
+ * Fetch all configurations of a type and normalise both response shapes to { id, name, version }:
+ * list objects use configuration_id / version, the create response uses id / configuration_version.
+ * The API has no name or version filter, so callers filter client-side.
+ */
+export async function getConfigs(
+    axiosInstance: ReturnType<typeof createAxiosInstance>,
+    server: string,
+    token: string,
+    type: string
+): Promise<FleetConfig[]> {
+    try {
+        logger.info(`Fetching existing configurations for type: ${type}...`);
+        const response = await axiosInstance.get(`https://${server}/api/fleet/configurations`, {
+            params: { type },
+            headers: { 'Authorization': `apiToken ${token}` }
+        });
+        const raw = response.data?.items ?? response.data ?? [];
+        return (Array.isArray(raw) ? raw : []).map((c: any) => ({
+            id: c.configuration_id ?? c.id,
+            name: c.name,
+            version: c.version ?? c.configuration_version
+        }));
+    } catch (error) {
+        handleAxiosError(error, 'fetch existing configurations');
+        throw error;
+    }
+}

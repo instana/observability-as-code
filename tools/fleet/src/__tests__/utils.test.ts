@@ -1,5 +1,8 @@
 import axios from 'axios';
-import { parseTags, handleAxiosError, resolveConnection, sendAgentRequest } from '../utils';
+import {
+    parseTags, handleAxiosError, resolveConnection, sendAgentRequest,
+    getConfigs
+} from '../utils';
 
 jest.mock('axios');
 jest.mock('../logger', () => ({
@@ -370,5 +373,52 @@ describe('sendAgentRequest', () => {
 
         const result = await sendAgentRequest('agent.restart', { type: baseArgv.type, tag: baseArgv.tag });
         expect(result.requestId).toBe('9');
+    });
+});
+
+describe('getConfigs', () => {
+    const instance = (get: jest.Mock) => ({ get } as any);
+
+    it('requests the configurations of a type with the API token', async () => {
+        const get = jest.fn().mockResolvedValue({ data: [] });
+
+        await getConfigs(instance(get), 'example.com', 'tok', 'com.ibm.instana.agent');
+
+        expect(get).toHaveBeenCalledWith('https://example.com/api/fleet/configurations', {
+            params: { type: 'com.ibm.instana.agent' },
+            headers: { 'Authorization': 'apiToken tok' }
+        });
+    });
+
+    it('normalises the list shape (configuration_id, version)', async () => {
+        const get = jest.fn().mockResolvedValue({ data: [{ configuration_id: 'a', name: 'n', version: '1.0.0' }] });
+
+        expect(await getConfigs(instance(get), 's', 't', 'x')).toEqual([{ id: 'a', name: 'n', version: '1.0.0' }]);
+    });
+
+    it('normalises the create shape (id, configuration_version)', async () => {
+        const get = jest.fn().mockResolvedValue({ data: [{ id: 'b', name: 'n', configuration_version: '1.1.0' }] });
+
+        expect(await getConfigs(instance(get), 's', 't', 'x')).toEqual([{ id: 'b', name: 'n', version: '1.1.0' }]);
+    });
+
+    it('accepts an .items wrapper', async () => {
+        const get = jest.fn().mockResolvedValue({ data: { items: [{ configuration_id: 'a', name: 'n', version: '1.0.0' }] } });
+
+        expect(await getConfigs(instance(get), 's', 't', 'x')).toHaveLength(1);
+    });
+
+    it('returns an empty list when the response is not a list', async () => {
+        expect(await getConfigs(instance(jest.fn().mockResolvedValue({ data: { foo: 1 } })), 's', 't', 'x')).toEqual([]);
+        expect(await getConfigs(instance(jest.fn().mockResolvedValue({})), 's', 't', 'x')).toEqual([]);
+    });
+
+    it('logs and rethrows when the request fails', async () => {
+        const logger = require('../logger');
+        mockedAxios.isAxiosError.mockReturnValue(false);
+        const get = jest.fn().mockRejectedValue(new Error('boom'));
+
+        await expect(getConfigs(instance(get), 's', 't', 'x')).rejects.toThrow('boom');
+        expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('fetch existing configurations'));
     });
 });
