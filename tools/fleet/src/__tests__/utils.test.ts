@@ -1,7 +1,7 @@
 import axios from 'axios';
 import {
     parseTags, handleAxiosError, resolveConnection, sendAgentRequest,
-    getConfigs, compareVersions, pickConfig, FleetConfig
+    getConfigs, configsByName, pickConfig, FleetConfig
 } from '../utils';
 
 jest.mock('axios');
@@ -376,29 +376,6 @@ describe('sendAgentRequest', () => {
     });
 });
 
-describe('compareVersions', () => {
-    it('orders numerically, so 1.10.0 is after 1.9.0', () => {
-        expect(compareVersions('1.10.0', '1.9.0')).toBeGreaterThan(0);
-        expect(compareVersions('1.9.0', '1.10.0')).toBeLessThan(0);
-    });
-
-    it('compares major, minor and patch in that order', () => {
-        expect(compareVersions('2.0.0', '1.9.9')).toBeGreaterThan(0);
-        expect(compareVersions('1.2.0', '1.1.9')).toBeGreaterThan(0);
-        expect(compareVersions('1.0.2', '1.0.1')).toBeGreaterThan(0);
-    });
-
-    it('returns 0 for equal versions', () => {
-        expect(compareVersions('1.2.3', '1.2.3')).toBe(0);
-    });
-
-    it('treats missing or non-numeric parts as 0', () => {
-        expect(compareVersions('1.2', '1.2.0')).toBe(0);
-        expect(compareVersions('abc', '0.0.0')).toBe(0);
-        expect(compareVersions(undefined as any, '0.0.1')).toBeLessThan(0);
-    });
-});
-
 describe('getConfigs', () => {
     const instance = (get: jest.Mock) => ({ get } as any);
 
@@ -446,6 +423,32 @@ describe('getConfigs', () => {
     });
 });
 
+describe('configsByName', () => {
+    const configs: FleetConfig[] = [
+        { id: 'a1', name: 'alpha', version: '1.9.0' },
+        { id: 'a2', name: 'alpha', version: '1.10.0' },
+        { id: 'b1', name: 'beta', version: '1.0.0' }
+    ];
+
+    it('returns the versions of the name in the order the backend returned them', () => {
+        expect(configsByName(configs, 'alpha').map(c => c.id)).toEqual(['a1', 'a2']);
+    });
+
+    it('does not mix versions of other names', () => {
+        expect(configsByName(configs, 'beta').map(c => c.id)).toEqual(['b1']);
+    });
+
+    it('fails with the existing names when the name is unknown', () => {
+        expect(() => configsByName(configs, 'gamma')).toThrow(
+            'Configuration "gamma" not found. Existing names: alpha, beta'
+        );
+    });
+
+    it('says "none" when there are no configurations at all', () => {
+        expect(() => configsByName([], 'gamma')).toThrow('Existing names: none');
+    });
+});
+
 describe('pickConfig', () => {
     const configs: FleetConfig[] = [
         { id: 'a1', name: 'alpha', version: '1.9.0' },
@@ -458,16 +461,8 @@ describe('pickConfig', () => {
         expect(pickConfig(configs, 'alpha', '1.9.0').id).toBe('a1');
     });
 
-    it('returns the highest version with latest, comparing numerically', () => {
-        expect(pickConfig(configs, 'alpha', undefined, true).id).toBe('a2');
-    });
-
-    it('prefers an explicit version over latest', () => {
-        expect(pickConfig(configs, 'alpha', '1.2.0', true).id).toBe('a3');
-    });
-
-    it('does not mix versions of other names', () => {
-        expect(pickConfig(configs, 'beta', undefined, true).id).toBe('b1');
+    it('matches the version as an exact string', () => {
+        expect(() => pickConfig(configs, 'alpha', '1.9')).toThrow('has no version 1.9');
     });
 
     it('fails with the existing names when the name is unknown', () => {
@@ -476,19 +471,9 @@ describe('pickConfig', () => {
         );
     });
 
-    it('says "none" when there are no configurations at all', () => {
-        expect(() => pickConfig([], 'gamma', '1.0.0')).toThrow('Existing names: none');
-    });
-
-    it('fails with the available versions when the version is unknown', () => {
+    it('fails with the available versions, in backend order, when the version is unknown', () => {
         expect(() => pickConfig(configs, 'alpha', '9.9.9')).toThrow(
-            'Configuration "alpha" has no version 9.9.9. Available: 1.2.0, 1.9.0, 1.10.0'
-        );
-    });
-
-    it('fails with the available versions when no version is given', () => {
-        expect(() => pickConfig(configs, 'alpha')).toThrow(
-            'A version is required for "alpha". Available versions: 1.2.0, 1.9.0, 1.10.0'
+            'Configuration "alpha" has no version 9.9.9. Available: 1.9.0, 1.10.0, 1.2.0'
         );
     });
 });

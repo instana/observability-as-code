@@ -1,4 +1,4 @@
-import { compareVersions, createAxiosInstance, getConfigs, handleAxiosError, pickConfig, resolveConnection } from '../utils';
+import { configsByName, createAxiosInstance, getConfigs, handleAxiosError, pickConfig, resolveConnection } from '../utils';
 
 import logger from '../logger';
 
@@ -79,13 +79,7 @@ export async function handleDelete(argv: any): Promise<any> {
         return deleteById(axiosInstance, server, token, target.id);
     }
 
-    const targets = configs
-        .filter(c => c.name === name)
-        .sort((a, b) => compareVersions(a.version, b.version));
-    if (targets.length === 0) {
-        // pickConfig reports the existing names
-        pickConfig(configs, name as string, undefined, true);
-    }
+    const targets = configsByName(configs, name as string);
 
     const versions = targets.map(c => c.version).join(', ');
     if (!argv.yes) {

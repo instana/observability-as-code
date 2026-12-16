@@ -248,7 +248,7 @@ describe('handleDelete', () => {
 
         test('fails with the available versions when the version does not exist', async () => {
             await expect(handleDelete({ ...nameArgv, 'config-version': '9.9.9' })).rejects.toThrow(
-                'Configuration "alpha" has no version 9.9.9. Available: 1.2.0, 1.9.0, 1.10.0'
+                'Configuration "alpha" has no version 9.9.9. Available: 1.9.0, 1.10.0, 1.2.0'
             );
             expect(deleteMock).not.toHaveBeenCalled();
         });
@@ -269,7 +269,7 @@ describe('handleDelete', () => {
 
         test('refuses to delete all versions without --yes and names them', async () => {
             await expect(handleDelete(nameArgv)).rejects.toThrow(
-                'This deletes all 3 version(s) of "alpha" (1.2.0, 1.9.0, 1.10.0). Use --yes to confirm'
+                'This deletes all 3 version(s) of "alpha" (1.9.0, 1.10.0, 1.2.0). Use --yes to confirm'
             );
             expect(deleteMock).not.toHaveBeenCalled();
         });
@@ -278,9 +278,9 @@ describe('handleDelete', () => {
             const result = await handleDelete({ ...nameArgv, yes: true });
 
             expect(deletedUrls()).toEqual([
-                'https://localhost:8080/api/fleet/configurations/a-3',
                 'https://localhost:8080/api/fleet/configurations/a-1',
-                'https://localhost:8080/api/fleet/configurations/a-2'
+                'https://localhost:8080/api/fleet/configurations/a-2',
+                'https://localhost:8080/api/fleet/configurations/a-3'
             ]);
             expect(result).toHaveLength(3);
             const logger = require('../../logger');
@@ -304,8 +304,8 @@ describe('handleDelete', () => {
             );
 
             expect(deleteMock).toHaveBeenCalledTimes(3);
-            expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('Failed to delete configuration (id=a-1)'));
-            expect(logger.error).toHaveBeenCalledWith('Could not delete "alpha" version 1.9.0 (id=a-1), continuing');
+            expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('Failed to delete configuration (id=a-2)'));
+            expect(logger.error).toHaveBeenCalledWith('Could not delete "alpha" version 1.10.0 (id=a-2), continuing');
         });
 
         test('shows the backend error when a single version is blocked by an assignment', async () => {
