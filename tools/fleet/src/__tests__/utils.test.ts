@@ -1,7 +1,7 @@
 import axios from 'axios';
 import {
     parseTags, handleAxiosError, resolveConnection, sendAgentRequest,
-    getConfigs
+    getConfigs, configsByName, pickConfig, FleetConfig
 } from '../utils';
 
 jest.mock('axios');
@@ -420,5 +420,60 @@ describe('getConfigs', () => {
 
         await expect(getConfigs(instance(get), 's', 't', 'x')).rejects.toThrow('boom');
         expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('fetch existing configurations'));
+    });
+});
+
+describe('configsByName', () => {
+    const configs: FleetConfig[] = [
+        { id: 'a1', name: 'alpha', version: '1.9.0' },
+        { id: 'a2', name: 'alpha', version: '1.10.0' },
+        { id: 'b1', name: 'beta', version: '1.0.0' }
+    ];
+
+    it('returns the versions of the name in the order the backend returned them', () => {
+        expect(configsByName(configs, 'alpha').map(c => c.id)).toEqual(['a1', 'a2']);
+    });
+
+    it('does not mix versions of other names', () => {
+        expect(configsByName(configs, 'beta').map(c => c.id)).toEqual(['b1']);
+    });
+
+    it('fails with the existing names when the name is unknown', () => {
+        expect(() => configsByName(configs, 'gamma')).toThrow(
+            'Configuration "gamma" not found. Existing names: alpha, beta'
+        );
+    });
+
+    it('says "none" when there are no configurations at all', () => {
+        expect(() => configsByName([], 'gamma')).toThrow('Existing names: none');
+    });
+});
+
+describe('pickConfig', () => {
+    const configs: FleetConfig[] = [
+        { id: 'a1', name: 'alpha', version: '1.9.0' },
+        { id: 'a2', name: 'alpha', version: '1.10.0' },
+        { id: 'a3', name: 'alpha', version: '1.2.0' },
+        { id: 'b1', name: 'beta', version: '1.0.0' }
+    ];
+
+    it('returns the exact version of the named configuration', () => {
+        expect(pickConfig(configs, 'alpha', '1.9.0').id).toBe('a1');
+    });
+
+    it('matches the version as an exact string', () => {
+        expect(() => pickConfig(configs, 'alpha', '1.9')).toThrow('has no version 1.9');
+    });
+
+    it('fails with the existing names when the name is unknown', () => {
+        expect(() => pickConfig(configs, 'gamma', '1.0.0')).toThrow(
+            'Configuration "gamma" not found. Existing names: alpha, beta'
+        );
+    });
+
+    it('fails with the available versions, in backend order, when the version is unknown', () => {
+        expect(() => pickConfig(configs, 'alpha', '9.9.9')).toThrow(
+            'Configuration "alpha" has no version 9.9.9. Available: 1.9.0, 1.10.0, 1.2.0'
+        );
     });
 });

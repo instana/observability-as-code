@@ -88,7 +88,7 @@ describe('handleDelete', () => {
 
         await expect(
             handleDelete({ ...baseArgv, 'configuration-id': undefined })
-        ).rejects.toThrow('Missing required parameter: --configuration-id');
+        ).rejects.toThrow('Missing required parameter: --configuration-id, or --config-name to delete by name');
         expect(deleteMock).not.toHaveBeenCalled();
     });
 
@@ -208,5 +208,137 @@ describe('handleDelete', () => {
         mockedAxios.isAxiosError.mockReturnValue(false);
 
         await expect(handleDelete(baseArgv)).rejects.toThrow('Something unexpected');
+    });
+    describe('delete by name', () => {
+        const TYPE = 'com.ibm.instana.agent';
+        const nameArgv = { server: 'localhost:8080', token: 'test-token', type: TYPE, 'config-name': 'alpha', debug: false };
+        const listed = [
+            { configuration_id: 'a-1', name: 'alpha', version: '1.9.0' },
+            { configuration_id: 'a-2', name: 'alpha', version: '1.10.0' },
+            { configuration_id: 'a-3', name: 'alpha', version: '1.2.0' },
+            { configuration_id: 'b-1', name: 'beta', version: '1.0.0' }
+        ];
+        let getMock: jest.Mock;
+        let deleteMock: jest.Mock;
+
+        beforeEach(() => {
+            getMock = jest.fn().mockResolvedValue({ data: listed });
+            deleteMock = jest.fn().mockResolvedValue({ status: 200, data: { status: 'deleting' } });
+            mockedAxios.create.mockReturnValue({ get: getMock, delete: deleteMock } as any);
+            mockedAxios.isAxiosError.mockReturnValue(false);
+        });
+
+        const deletedUrls = () => deleteMock.mock.calls.map((c: any[]) => c[0]);
+
+        test('deletes exactly the requested version', async () => {
+            await handleDelete({ ...nameArgv, 'config-version': '1.10.0' });
+
+            expect(getMock).toHaveBeenCalledWith('https://localhost:8080/api/fleet/configurations', {
+                params: { type: TYPE },
+                headers: { 'Authorization': 'apiToken test-token' }
+            });
+            expect(deletedUrls()).toEqual(['https://localhost:8080/api/fleet/configurations/a-2']);
+        });
+
+        test('does not need --yes for a single version', async () => {
+            await handleDelete({ ...nameArgv, 'config-version': '1.9.0', yes: false });
+
+            expect(deleteMock).toHaveBeenCalledTimes(1);
+        });
+
+        test('fails with the available versions when the version does not exist', async () => {
+            await expect(handleDelete({ ...nameArgv, 'config-version': '9.9.9' })).rejects.toThrow(
+                'Configuration "alpha" has no version 9.9.9. Available: 1.9.0, 1.10.0, 1.2.0'
+            );
+            expect(deleteMock).not.toHaveBeenCalled();
+        });
+
+        test('fails with the existing names when the name does not exist', async () => {
+            await expect(handleDelete({ ...nameArgv, 'config-name': 'gamma', 'config-version': '1.0.0' })).rejects.toThrow(
+                'Configuration "gamma" not found. Existing names: alpha, beta'
+            );
+            expect(deleteMock).not.toHaveBeenCalled();
+        });
+
+        test('fails for an unknown name when deleting all versions', async () => {
+            await expect(handleDelete({ ...nameArgv, 'config-name': 'gamma', yes: true })).rejects.toThrow(
+                'Configuration "gamma" not found'
+            );
+            expect(deleteMock).not.toHaveBeenCalled();
+        });
+
+        test('refuses to delete all versions without --yes and names them', async () => {
+            await expect(handleDelete(nameArgv)).rejects.toThrow(
+                'This deletes all 3 version(s) of "alpha" (1.9.0, 1.10.0, 1.2.0). Use --yes to confirm'
+            );
+            expect(deleteMock).not.toHaveBeenCalled();
+        });
+
+        test('deletes every version of the name with --yes and nothing else', async () => {
+            const result = await handleDelete({ ...nameArgv, yes: true });
+
+            expect(deletedUrls()).toEqual([
+                'https://localhost:8080/api/fleet/configurations/a-1',
+                'https://localhost:8080/api/fleet/configurations/a-2',
+                'https://localhost:8080/api/fleet/configurations/a-3'
+            ]);
+            expect(result).toHaveLength(3);
+            const logger = require('../../logger');
+            expect(logger.info).toHaveBeenCalledWith('Deleted all 3 version(s) of "alpha"');
+        });
+
+        test('keeps going when one version fails, then reports the failure', async () => {
+            const conflict = Object.assign(new Error('Conflict'), {
+                isAxiosError: true,
+                response: { data: { errors: ['assignment still references it'] } }
+            });
+            mockedAxios.isAxiosError.mockReturnValue(true);
+            deleteMock
+                .mockResolvedValueOnce({ status: 200, data: {} })
+                .mockRejectedValueOnce(conflict)
+                .mockResolvedValueOnce({ status: 200, data: {} });
+            const logger = require('../../logger');
+
+            await expect(handleDelete({ ...nameArgv, yes: true })).rejects.toThrow(
+                '1 of 3 version(s) of "alpha" could not be deleted'
+            );
+
+            expect(deleteMock).toHaveBeenCalledTimes(3);
+            expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('Failed to delete configuration (id=a-2)'));
+            expect(logger.error).toHaveBeenCalledWith('Could not delete "alpha" version 1.10.0 (id=a-2), continuing');
+        });
+
+        test('shows the backend error when a single version is blocked by an assignment', async () => {
+            const conflict = Object.assign(new Error('Conflict'), {
+                isAxiosError: true,
+                response: { data: { errors: ['assignment still references it'] } }
+            });
+            mockedAxios.isAxiosError.mockReturnValue(true);
+            deleteMock.mockRejectedValue(conflict);
+            const logger = require('../../logger');
+
+            await expect(handleDelete({ ...nameArgv, 'config-version': '1.9.0' })).rejects.toThrow('Conflict');
+            expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('assignment still references it'));
+        });
+
+        test('requires --type with --config-name', async () => {
+            await expect(handleDelete({ ...nameArgv, type: undefined })).rejects.toThrow(
+                'Missing required parameter: --type'
+            );
+            expect(getMock).not.toHaveBeenCalled();
+        });
+
+        test('does not look up configurations when --configuration-id is given', async () => {
+            await handleDelete(baseArgv);
+
+            expect(getMock).not.toHaveBeenCalled();
+        });
+
+        test('fails when the configuration list request fails', async () => {
+            getMock.mockRejectedValue(new Error('Unauthorized'));
+
+            await expect(handleDelete({ ...nameArgv, 'config-version': '1.9.0' })).rejects.toThrow('Unauthorized');
+            expect(deleteMock).not.toHaveBeenCalled();
+        });
     });
 });

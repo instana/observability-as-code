@@ -198,3 +198,31 @@ export async function getConfigs(
         throw error;
     }
 }
+
+/**
+ * All versions of a configuration name, in the order the backend returned them. The CLI does
+ * not interpret or sort version numbers. Throws with the existing names if there is none.
+ */
+export function configsByName(configs: FleetConfig[], name: string): FleetConfig[] {
+    const matches = configs.filter(c => c.name === name);
+    if (matches.length === 0) {
+        const names = [...new Set(configs.map(c => c.name))];
+        throw new Error(`Configuration "${name}" not found. Existing names: ${names.join(', ') || 'none'}`);
+    }
+    return matches;
+}
+
+/**
+ * Resolve a configuration name plus an exact version to one configuration.
+ * The error message lists the existing names or the available versions.
+ */
+export function pickConfig(configs: FleetConfig[], name: string, version: string): FleetConfig {
+    const matches = configsByName(configs, name);
+    const found = matches.find(c => c.version === version);
+    if (!found) {
+        throw new Error(
+            `Configuration "${name}" has no version ${version}. Available: ${matches.map(c => c.version).join(', ')}`
+        );
+    }
+    return found;
+}
