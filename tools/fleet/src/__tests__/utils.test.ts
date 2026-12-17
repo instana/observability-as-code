@@ -1,7 +1,7 @@
 import axios from 'axios';
 import {
     parseTags, handleAxiosError, resolveConnection, sendAgentRequest,
-    getConfigs, configsByName, pickConfig, FleetConfig
+    getConfigs, getAssignments, configsByName, pickConfig, FleetConfig
 } from '../utils';
 
 jest.mock('axios');
@@ -475,5 +475,49 @@ describe('pickConfig', () => {
         expect(() => pickConfig(configs, 'alpha', '9.9.9')).toThrow(
             'Configuration "alpha" has no version 9.9.9. Available: 1.9.0, 1.10.0, 1.2.0'
         );
+    });
+});
+
+describe('getAssignments', () => {
+    const logger = require('../logger');
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+    });
+
+    it('asks for the assignments of a type and normalises the fields', async () => {
+        const getMock = jest.fn().mockResolvedValue({
+            data: [{ assignment_id: 'x', agent_host: 'h1', configuration_id: 'c1', agent_type: 't' }]
+        });
+
+        const result = await getAssignments({ get: getMock } as any, 'srv', 'tok', 't');
+
+        expect(result).toEqual([{ configurationId: 'c1', host: 'h1' }]);
+        expect(getMock).toHaveBeenCalledWith('https://srv/api/fleet/configuration-assignments', {
+            params: { type: 't' },
+            headers: { Authorization: 'apiToken tok' }
+        });
+    });
+
+    it('handles a list wrapped in items', async () => {
+        const getMock = jest.fn().mockResolvedValue({
+            data: { items: [{ agent_host: 'h1', configuration_id: 'c1' }] }
+        });
+
+        expect(await getAssignments({ get: getMock } as any, 'srv', 'tok', 't')).toHaveLength(1);
+    });
+
+    it('returns an empty list for an unexpected response', async () => {
+        const getMock = jest.fn().mockResolvedValue({ data: { unexpected: true } });
+
+        expect(await getAssignments({ get: getMock } as any, 'srv', 'tok', 't')).toEqual([]);
+    });
+
+    it('logs and rethrows when the request fails', async () => {
+        const error = new Error('boom');
+        const getMock = jest.fn().mockRejectedValue(error);
+
+        await expect(getAssignments({ get: getMock } as any, 'srv', 'tok', 't')).rejects.toThrow('boom');
+        expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('fetch configuration assignments'));
     });
 });

@@ -56,6 +56,22 @@ Update the agent configuration:
   ${execName} update-config --type agentType --tag key1=value1 --configuration-id=configID --debug
 `;
 
+const examplesForApply = `
+Examples:
+
+Apply a stored configuration version to the agents selected by tags:
+  ${execName} apply-config --server example.com --token validToken --type com.ibm.instana.agent --tag key1=value1 --config-name configName --config-version 1.2.0
+  ${execName} apply-config --type com.ibm.instana.customcollector --tag hostname=host.example.com --config-name configName --config-version 1.2.0 (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
+
+What is sent depends on the type:
+  com.ibm.instana.agent             update the configuration, then restart the agent
+  com.ibm.opentelemetrycollector    update the configuration, the collector applies it itself
+  com.ibm.instana.customcollector   update the configuration if the host already has this configuration,
+                                    otherwise deploy it. Needs --tag hostname=<fqdn>.
+
+Use "${execName} list-configs" to see the configuration names and versions.
+`;
+
 const examplesForList = `
 Examples:
 
@@ -100,6 +116,7 @@ export function configureCLI(handlers: {
     handleRestart: (argv: any) => Promise<void>;
     handleDeploy: (argv: any) => Promise<void>;
     handleUpdate: (argv: any) => Promise<void>;
+    handleApply: (argv: any) => Promise<any>;
     handleList: (argv: any) => Promise<any>;
     handleTag: (argv: any) => Promise<any>;
     handleImport: (argv: any) => Promise<void>;
@@ -332,6 +349,55 @@ export function configureCLI(handlers: {
                     })
                     .epilog(examplesForUpdate);
             }, handlers.handleUpdate)
+        .command(
+            'apply-config',
+            'Apply a stored configuration version to agents selected by tags',
+            (yargs) => {
+                return yargs
+                    .option('server', {
+                        alias: 'S',
+                        describe: 'Address of an environment',
+                        type: 'string',
+                        demandOption: false
+                    })
+                    .option('token', {
+                        alias: 't',
+                        describe: 'API token for authenticating agent requests',
+                        type: 'string',
+                        demandOption: false
+                    })
+                    .option('type', {
+                        alias: 'y',
+                        describe: 'Agent type, allowed values (com.ibm.opentelemetrycollector, com.ibm.instana.agent, com.ibm.instana.customcollector)',
+                        type: 'string',
+                        demandOption: true
+                    })
+                    .option('tag', {
+                        alias: 'T',
+                        describe: 'Tags in the format key=value, can be specified multiple times. Selects the agents.',
+                        type: 'array',
+                        demandOption: true
+                    })
+                    .option('config-name', {
+                        alias: 'n',
+                        describe: 'Configuration name',
+                        type: 'string',
+                        demandOption: true
+                    })
+                    .option('config-version', {
+                        alias: 'V',
+                        describe: 'Configuration version',
+                        type: 'string',
+                        demandOption: true
+                    })
+                    .option('debug', {
+                        alias: 'd',
+                        describe: 'Enable debug mode',
+                        type: 'boolean',
+                        default: false
+                    })
+                    .epilog(examplesForApply);
+            }, handlers.handleApply)
         // Configuration commands
         .command(
             'list-configs',
