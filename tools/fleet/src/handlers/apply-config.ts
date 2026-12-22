@@ -20,10 +20,11 @@ async function isDeployedOnHost( axiosInstance: ReturnType<typeof createAxiosIns
  * Handle apply-config command.
  *
  * Resolves --config-name and --config-version to one stored configuration and pushes it to the
- * agents selected by --tag. Which requests are sent depends on the type:
+ * agents selected by --tag. The CLI only sends the request. It does not wait for the result and
+ * does not restart anything, the supervisor decides that. Which request is sent depends on the type:
  *
- *   com.ibm.instana.agent            agent.configuration.update, then agent.restart
- *   com.ibm.opentelemetrycollector   agent.configuration.update (the supervisor applies the change itself)
+ *   com.ibm.instana.agent            agent.configuration.update
+ *   com.ibm.opentelemetrycollector   agent.configuration.update
  *   com.ibm.instana.customcollector  agent.configuration.update if the host already has this configuration
  *                                    assigned, otherwise agent.component.deploy. The host is taken from
  *                                    --tag hostname=<fqdn>.
@@ -65,9 +66,5 @@ export async function handleApply(argv: any): Promise<any> {
         return sendAgentRequest(deployed ? 'agent.configuration.update' : 'agent.component.deploy', argv, target.id);
     }
 
-    const result = await sendAgentRequest('agent.configuration.update', argv, target.id);
-    if (type === AGENT) {
-        await sendAgentRequest('agent.restart', argv);
-    }
-    return result;
+    return sendAgentRequest('agent.configuration.update', argv, target.id);
 }

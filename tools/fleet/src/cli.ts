@@ -64,10 +64,13 @@ Apply a stored configuration version to the agents selected by tags:
   ${execName} apply-config --type com.ibm.instana.customcollector --tag hostname=host.example.com --config-name configName --config-version 1.2.0 (specify the server and token as environment variables using INSTANA_SERVER and INSTANA_API_TOKEN)
 
 What is sent depends on the type:
-  com.ibm.instana.agent             update the configuration, then restart the agent
-  com.ibm.opentelemetrycollector    update the configuration, the collector applies it itself
+  com.ibm.instana.agent             update the configuration
+  com.ibm.opentelemetrycollector    update the configuration
   com.ibm.instana.customcollector   update the configuration if the host already has this configuration,
                                     otherwise deploy it. Needs --tag hostname=<fqdn>.
+
+The request is only accepted by the backend, the command does not wait for the result and does not
+restart anything. Use "${execName} restart" if the agent has to be restarted.
 
 Use "${execName} list-configs" to see the configuration names and versions.
 `;

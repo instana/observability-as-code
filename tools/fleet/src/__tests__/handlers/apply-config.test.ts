@@ -54,16 +54,14 @@ describe('handleApply', () => {
     });
 
     describe('Instana agent', () => {
-        test('updates the configuration with the resolved ID, then restarts the agent', async () => {
+        test('updates the configuration with the resolved ID and does not restart the agent', async () => {
             await handleApply(baseArgv);
 
-            expect(sentActions()).toEqual(['agent.configuration.update', 'agent.restart']);
+            expect(sentActions()).toEqual(['agent.configuration.update']);
             const update = postMock.mock.calls[0][1];
             expect(update.type).toBe(AGENT);
             expect(update.tags).toEqual({ env: 'prod' });
             expect(update.args).toEqual({ configurationId: 'a-1' });
-            expect(postMock.mock.calls[1][1].tags).toEqual({ env: 'prod' });
-            expect(postMock.mock.calls[1][1].args).toBeUndefined();
         });
 
         test('resolves the exact version, not a similar one', async () => {
@@ -76,13 +74,6 @@ describe('handleApply', () => {
             await handleApply(baseArgv);
 
             expect(getMock).toHaveBeenCalledTimes(1);
-        });
-
-        test('does not restart when the update request fails', async () => {
-            postMock.mockRejectedValueOnce(new Error('update failed'));
-
-            await expect(handleApply(baseArgv)).rejects.toThrow('update failed');
-            expect(sentActions()).toEqual(['agent.configuration.update']);
         });
     });
 
