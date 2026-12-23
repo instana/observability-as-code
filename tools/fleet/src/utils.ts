@@ -170,6 +170,38 @@ export interface FleetConfig {
     version: string;
 }
 
+export interface FleetAssignment {
+    configurationId: string;
+    host: string;
+}
+
+/**
+ * Fetch the configuration assignments of a type: which configuration was last pushed to which
+ * host. An assignment is reused per host, so it only shows the most recent successful push.
+ */
+export async function getAssignments(
+    axiosInstance: ReturnType<typeof createAxiosInstance>,
+    server: string,
+    token: string,
+    type: string
+): Promise<FleetAssignment[]> {
+    try {
+        logger.info(`Fetching configuration assignments for type: ${type}...`);
+        const response = await axiosInstance.get(`https://${server}/api/fleet/configuration-assignments`, {
+            params: { type },
+            headers: { 'Authorization': `apiToken ${token}` }
+        });
+        const raw = response.data?.items ?? response.data ?? [];
+        return (Array.isArray(raw) ? raw : []).map((a: any) => ({
+            configurationId: a.configuration_id,
+            host: a.agent_host
+        }));
+    } catch (error) {
+        handleAxiosError(error, 'fetch configuration assignments');
+        throw error;
+    }
+}
+
 /**
  * Fetch all configurations of a type and normalise both response shapes to { id, name, version }:
  * list objects use configuration_id / version, the create response uses id / configuration_version.

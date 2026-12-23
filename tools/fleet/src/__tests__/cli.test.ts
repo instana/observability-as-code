@@ -58,6 +58,7 @@ describe('CLI Module', () => {
             expect(cliContent).toContain('examplesForTagSet');
             expect(cliContent).toContain('examplesForImport');
             expect(cliContent).toContain('examplesForDelete');
+            expect(cliContent).toContain('examplesForApply');
             expect(cliContent).toContain('examplesForScript');
             expect(cliContent).toContain('Examples:');
         });
